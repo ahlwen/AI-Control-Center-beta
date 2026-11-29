@@ -1,3 +1,7 @@
+**AI-Assisted Development Disclaimer**
+
+AI Control Center was developed using ChatGPT with my guidance, feedback, and hands-on testing. I am not a professional programmer. This project was originally created for personal use and is being shared freely with the community. Bugs and compatibility issues may exist. Anyone interested in improving, modifying, or continuing development is welcome to do so under the MIT license.
+
 # AI Control Center
 
 **A lightweight Windows dashboard for managing your local AI environment.**
