@@ -1,5 +1,3 @@
-<img width="850" height="600" alt="setup" src="https://github.com/user-attachments/assets/a3d34c07-c821-4bfc-93d1-282289171364" />
-<img width="1000" height="720" alt="dashboard" src="https://github.com/user-attachments/assets/7f4353dd-2279-42f1-a367-231c1a677ff5" />
 # AI Control Center
 
 **A lightweight Windows dashboard for managing your local AI environment.**
@@ -105,3 +103,5 @@ All third-party applications remain subject to their respective licenses and ter
 ---
 
 Built out of a desire to make local AI just a little less complicated.
+<img width="850" height="600" alt="setup" src="https://github.com/user-attachments/assets/a3d34c07-c821-4bfc-93d1-282289171364" />
+<img width="1000" height="720" alt="dashboard" src="https://github.com/user-attachments/assets/7f4353dd-2279-42f1-a367-231c1a677ff5" />
