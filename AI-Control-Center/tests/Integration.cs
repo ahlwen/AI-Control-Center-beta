@@ -1,0 +1,247 @@
+using System;
+using System.Collections;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using AIControlCenter;
+
+class HarnessForm:MainForm
+{
+    readonly string folder;
+    readonly bool substitute;
+    public HarnessForm(string path):base(path) {
+        folder=Path.GetDirectoryName(path); LocateVpn=()=>Path.Combine(folder,"VpnFixture.exe");
+        try { Identity.Listeners(0); } catch(System.ComponentModel.Win32Exception e) {
+            if(e.NativeErrorCode!=5) throw;
+            substitute=true;
+            Console.WriteLine("Restricted host: fixture PID registration replaces Windows TCP table.");
+        }
+    }
+    protected override Task<bool> Ready(string key,string url)
+    {
+        if(!substitute) return base.Ready(key,url);
+        // Restricted-host transport: fixtures register only after successfully binding.
+        if(key=="ollama" && File.Exists(Path.Combine(folder,"ollama.exit")))
+            File.WriteAllText(Path.Combine(folder,"release"),"");
+        return Task.FromResult(File.Exists(Path.Combine(folder,new Uri(url).Port+".pid")));
+    }
+    public int[] Probe(int port) { return ListenerIds(port); }
+    protected override int[] ListenerIds(int port) {
+        if(!substitute) return base.ListenerIds(port);
+        string file=Path.Combine(folder,port+".pid");
+        if(!File.Exists(file)) return new int[0];
+        int id;
+        if(!int.TryParse(File.ReadAllText(file),out id)) return new int[0];
+        try { using(var p=Process.GetProcessById(id)) if(!p.HasExited) return new[]{id}; } catch(ArgumentException) {}
+        return new int[0];
+    }
+    internal string Daemon="Stopped";
+    internal override string ReadDaemon(){return Daemon;}
+    internal override void StartDaemon(){Daemon="Running";}
+    internal override string VpnDesktopPath(string cli){return cli==null?null:Path.Combine(folder,"TrayFixture.exe");}
+    public bool AllowUpdate;
+    protected override bool ConfirmUpdate(string text){ return AllowUpdate; }
+    protected override bool ConfirmStop(string name) { return true; }
+}
+
+partial class Integration
+{
+    static readonly BindingFlags Hidden=BindingFlags.NonPublic|BindingFlags.Instance;
+    static HarnessForm form;
+    static string dir;
+    static IDictionary servers;
+    static object Field(string name) { return typeof(MainForm).GetField(name,Hidden).GetValue(form); }
+    static Task Call(string name,params object[] args)
+    { return (Task)typeof(MainForm).GetMethod(name,Hidden).Invoke(form,args); }
+    static string State(string key)
+    { object s=servers[key]; return s.GetType().GetField("Status").GetValue(s).ToString(); }
+    static Button Button(string key,string name)
+    { object s=servers[key]; return (Button)s.GetType().GetField(name).GetValue(s); }
+    static void Check(bool ok,string note)
+    { if(!ok) { foreach(string key in servers.Keys) { object svc=servers[key]; Console.WriteLine(key+" "+State(key)+" "+((Label)svc.GetType().GetField("Detail").GetValue(svc)).Text+" "+((TextBox)svc.GetType().GetField("Log").GetValue(svc)).Text); } throw new Exception(note); } Console.WriteLine("PASS "+note); }
+    static int Count(string key) { return File.ReadAllLines(Path.Combine(dir,key+".count")).Length; }
+    static int Port(string key) { object s=servers[key];return (int)s.GetType().GetField("Port").GetValue(s); }
+    static Process External(string key,bool other)
+    {
+        var info=new ProcessStartInfo { WorkingDirectory=dir,UseShellExecute=false,CreateNoWindow=true };
+        if(key=="tavern")
+        {
+            info.FileName="node.exe";
+            info.Arguments=(other?"different.js":"server.js")+" --port "+Port(key);
+        }
+        else
+        {
+            info.FileName=Path.Combine(dir,key=="comfy"?"python.exe":"ollama.exe");
+            info.Arguments=key=="comfy"?"main.py --port "+Port(key):"serve";
+            info.EnvironmentVariables["OLLAMA_HOST"]="127.0.0.1:"+Port(key);
+        }
+        return Process.Start(info);
+    }
+    static async Task WaitState(string key,string state)
+    {
+        for(int i=0;i<30;i++)
+        {
+            await Call("RefreshStates");
+            if(State(key)==state) return;
+            await Task.Delay(120);
+        }
+        throw new Exception(key+" expected "+state+" got "+State(key));
+    }
+    static async Task Suite()
+    {
+        Check(form.Text.EndsWith("v1.5") && ((AppSettings)Field("settings")).OllamaKeepAlive=="7m","existing settings loaded into v1.5 form");
+        Check(Button("comfy","Start").Enabled && !Button("comfy","Stop").Enabled,"offline buttons");
+        await Call("Run",new Func<Task>(()=>Call("StartGroup",false)));
+        var toggles=(System.Collections.Generic.Dictionary<string,CheckBox>)Field("switches");
+        Check(((Button)Field("allStart")).Text=="Start All (3)" && State("comfy")=="Offline" && Button("comfy","Start").Enabled,"default selection excludes ComfyUI");
+        Check(State("ollama")=="Online" && State("tavern")=="Online" && form.Daemon=="Running","default Start All launches selected services and wakes daemon");
+        await Call("LaunchTray");
+        Check(File.ReadAllLines(Path.Combine(dir,"tray.starts")).Length==1,"real fixture tray launch and duplicate suppression");
+        await Call("StartService",servers["comfy"]);
+        Check(Count("comfy")==1 && State("comfy")=="Online","manual start works for excluded service");
+        await Call("StartService",servers["comfy"]);
+        Check(Count("comfy")==1,"repeat start suppressed");
+        await Call("StopService",servers["comfy"]);
+        foreach(var toggle in toggles.Values)toggle.Checked=false;
+        await Call("StartGroup",false);
+        Check(!((Button)Field("allStart")).Enabled && ((Button)Field("allStart")).Text=="Start All (0)" && State("tavern")=="Online" && Count("comfy")==1,"zero selection is inert");
+        toggles["comfy"].Checked=true;
+        using(var reopened=new HarnessForm(Path.Combine(dir,"settings.xml")))
+        {
+            var saved=(System.Collections.Generic.Dictionary<string,CheckBox>)typeof(MainForm).GetField("switches",Hidden).GetValue(reopened);
+            Check(saved.Where(pair=>pair.Value.Checked).Single().Key=="comfy","new form restores persisted toggles");
+        }
+        await Call("StartGroup",false);
+        Check(Count("comfy")==2 && Count("tavern")==1 && Count("ollama")==1,"ComfyUI-only Start All");
+        await Call("StopAllManaged");
+        await Call("RefreshStates");
+        Check(servers.Keys.Cast<string>().All(k=>State(k)=="Offline") && !((Button)Field("allStop")).Enabled,"controller-launched servers stopped");
+        foreach(var toggle in toggles.Values)toggle.Checked=true;
+        File.WriteAllText(Path.Combine(dir,"delay-bind"),"");
+        using(var warming=External("comfy",false))
+        {
+            try {
+                await WaitState("comfy","Starting");
+                Check(!Button("comfy","Start").Enabled && !Button("comfy","Stop").Enabled,"external pre-bind startup disables both controls");
+                await Call("StartService",servers["comfy"]);
+                Check(Count("comfy")==3 && State("comfy")=="Online","no duplicate during external startup");
+                await Call("StopService",servers["comfy"]);
+            } finally { File.Delete(Path.Combine(dir,"delay-bind")); if(!warming.HasExited) warming.Kill(); }
+        }
+        using(var unrelated=External("tavern",true))
+        {
+            try {
+                await WaitState("tavern","Error");
+                await Call("StartService",servers["tavern"]);
+                await Call("StopService",servers["tavern"]);
+                Check(!unrelated.HasExited && !Button("tavern","Start").Enabled && !Button("tavern","Stop").Enabled,"unrelated Node listener protected");
+            } finally { if(!unrelated.HasExited) unrelated.Kill(); unrelated.WaitForExit(); }
+        }
+        foreach(string k in new[]{"comfy","ollama","tavern"})
+        using(var ext=External(k,false))
+        {
+            try {
+                await WaitState(k,"Online");
+                await Call("StopService",servers[k]);
+                Check(ext.WaitForExit(3000) && State(k)=="Offline","verified external stop: "+k);
+            } finally { if(!ext.HasExited) ext.Kill(); }
+        }
+        using(var ext=External("comfy",false))
+        {
+            try {
+                await WaitState("comfy","Online");
+                ext.Kill(); ext.WaitForExit();
+                await WaitState("comfy","Offline");
+                Check(Button("comfy","Start").Enabled,"external stop detected");
+            } finally { if(!ext.HasExited) ext.Kill(); }
+        }
+        using(var ext=External("ollama",false))
+        {
+            try {
+                await WaitState("ollama","Online");
+                File.WriteAllText(Path.Combine(dir,"ollama.exit"),"");
+                await Call("StopService",servers["ollama"]);
+                Check(ext.WaitForExit(3000) && State("ollama")=="Offline","exit during shutdown reconciled");
+            } finally { if(!ext.HasExited) ext.Kill(); File.Delete(Path.Combine(dir,"ollama.exit")); File.Delete(Path.Combine(dir,"release")); }
+        }
+        var gate=new TaskCompletionSource<bool>();
+        bool second=false;
+        Task first=Call("Run",new Func<Task>(()=>gate.Task));
+        await Call("Run",new Func<Task>(async ()=>{second=true; await Task.Yield();}));
+        Check(!second && !((Button)Field("allStart")).Enabled,"overlapping operations blocked");
+        gate.SetResult(true); await first;
+        await Call("StartGroup",false);
+        typeof(MainForm).GetMethod("SaveSettings",Hidden).Invoke(form,null);
+        Check(File.ReadAllText(Path.Combine(dir,"settings.xml")).Contains("<StopOnExit>true</StopOnExit>"),"saved v1 setting name retained");
+        await Features();
+        await Portability();
+        var config=(AppSettings)Field("settings");
+        string stateFile=Path.Combine(dir,"vpn.state"), commands=Path.Combine(dir,"vpn.commands");
+        Console.WriteLine(((TextBox)Field("vpnLog")).Text); Check(File.ReadAllLines(commands).SequenceEqual(new[]{"up","down","up"}),"Start All and Stop All use plain up/down once");
+        Check(!config.AutoConnectTailscale && !config.DisconnectTailscaleOnExit,"older settings leave startup/exit VPN automation off");
+        File.WriteAllText(stateFile,"Running");
+        await Call("RefreshStates");
+        Check(((Button)Field("vpnStop")).Enabled && !((Button)Field("vpnStart")).Enabled && ((Button)Field("copyRemote")).Enabled,"external VPN connection detected");
+        Check(form.RemoteUrl()=="http://100.64.10.11:"+Port("tavern")+"/","remote URL uses self IPv4 and configured port");
+        foreach(string state in new[]{"NeedsLogin","NeedsMachineAuth","Denied","Starting"})
+        {
+            File.WriteAllText(stateFile,state); await Call("RefreshStates");
+            Check(!((Button)Field("copyRemote")).Enabled && !((Button)Field("vpnStart")).Enabled,"disabled stale URL and actions: "+state);
+        }
+        var locator=form.LocateVpn;form.LocateVpn=()=>null;
+        await Call("RefreshStates");
+        Check(((Label)Field("vpnDetail")).Text.Contains("missing"),"missing CLI explained");
+        form.LocateVpn=locator;
+        File.WriteAllText(stateFile,"Stopped");
+        config.AutoConnectTailscale=true;
+        await Call("StartGroup",true);
+        Check(File.ReadAllText(stateFile)=="Running","auto-connect on launch selection");
+        config.DisconnectTailscaleOnExit=true;
+        form.Close();
+    }
+    [STAThread] static int Main(string[] args)
+    {
+        dir=args[0];
+        var ports=new System.Collections.Generic.List<int>();
+        while(ports.Count<3)
+        {
+            var l=new TcpListener(IPAddress.Loopback,0); l.Start();
+            int n=((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); if(!ports.Contains(n)) ports.Add(n);
+        }
+        string cfg=Path.Combine(dir,"settings.xml");
+        var settings=new AppSettings { TavernDirectory=dir,ComfyDirectory=dir,PythonPath=Path.Combine(dir,"python.exe"),
+            TavernPort=ports[0],ComfyPort=ports[1],OllamaPort=ports[2],StopOnExit=true,OpenTavernWhenReady=false,
+            OllamaKeepAlive="7m",StartupTimeoutSeconds=8,ShutdownTimeoutSeconds=3 };
+        using(var f=File.Create(cfg)) new System.Xml.Serialization.XmlSerializer(typeof(AppSettings)).Serialize(f,settings);
+        var legacy=new System.Xml.XmlDocument();
+        legacy.Load(cfg);
+        foreach(string name in new[]{"TavernHost","ComfyHost","TavernAppMode","ComfyAppMode","AutoConnectTailscale","DisconnectTailscaleOnExit","IncludeTavern","IncludeOllama","IncludeComfy","IncludeTailscale"})
+        {
+            var node=legacy.DocumentElement.SelectSingleNode(name);
+            legacy.DocumentElement.RemoveChild(node);
+        }
+        legacy.Save(cfg);
+        form=new HarnessForm(cfg);
+        servers=(IDictionary)Field("services");
+        int result=0;
+        form.Shown+=async delegate {
+            try {
+                while((bool)Field("busy")) await Task.Delay(50);
+                ((Timer)Field("refreshTimer")).Stop();
+                form.Hide(); await Suite();
+            } catch(Exception ex) {
+                Console.WriteLine(ex); result=1; Application.ExitThread();
+            }
+        };
+        Application.Run(form);
+        if(result==0) foreach(int p in ports) Check(form.Probe(p).Length==0,"exit shutdown verified port "+p);
+        if(result==0) Check(File.ReadAllText(Path.Combine(dir,"vpn.state"))=="Stopped","disconnect on exit confirmed");
+        File.WriteAllText(Path.Combine(dir,"tray.exit"),"");
+        return result;
+    }
+}

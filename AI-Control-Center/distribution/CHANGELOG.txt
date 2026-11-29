@@ -1,0 +1,9 @@
+AI Control Center v1.5
+* Added first-launch setup and editable service paths, working directories,
+  startup options, and ports where applicable.
+* Added cancellable installation discovery, folder scanning, and per-service
+  review of candidate installations before applying changes.
+* Added independent service selection and missing-installation reporting.
+* Retained dashboard startup toggles, per-user settings, verified service
+  controls, Tailscale integration, and individual maintenance actions.
+* Separated the public runtime package from development and recovery files.
