@@ -30,7 +30,7 @@ namespace AIControlCenter
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(14)};
             foreach(int height in new[]{35,43})layout.RowStyles.Add(new RowStyle(SizeType.Absolute,height));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,36));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,40));Controls.Add(layout);
-            layout.Controls.Add(new Label{Text="Scan or enter paths below. Enable the services you want to manage.",Dock=DockStyle.Fill},0,0);
+            layout.Controls.Add(new Label{Text="Choose trusted local installations. Scan suggests paths; verify the publisher and port before enabling a service.",Dock=DockStyle.Fill},0,0);
             var scan=ButtonOf("Scan for Installations");scan.Click+=async delegate{await Scan(null);};tools.Controls.Add(scan);
             var deep=ButtonOf("Scan drive / folder…");deep.Click+=async delegate{using(var picker=new FolderBrowserDialog()){if(picker.ShowDialog(this)==DialogResult.OK)await Scan(picker.SelectedPath);}};tools.Controls.Add(deep);
             Style(cancelScan,"Cancel scan");cancelScan.Enabled=false;cancelScan.Click+=delegate{if(cancel!=null)cancel.Cancel();};tools.Controls.Add(cancelScan);
@@ -84,7 +84,7 @@ namespace AIControlCenter
                 }
                 if(managed){
                     string issue=draft.Problem(k);
-                    if(k=="tailscale" && get("tray")!=""&&!File.Exists(get("tray")))issue="Desktop executable does not exist.";
+                    if(k=="tailscale" && get("tray")!=""&&!Safety.PlainLocal(get("tray")))issue="Desktop executable does not exist.";
                     if(issue!=null)return Invalid(k,issue+" Correct the path or clear Manage to skip this service.");
                 }
             }
@@ -105,7 +105,7 @@ namespace AIControlCenter
             try{
                 var result=await Task.Run(()=>Discovery.Scan(folder==null?Discovery.Roots(draft):new[]{new KeyValuePair<string,int>(folder,int.MaxValue)},token,p=>progress.Report(p)));
                 token.ThrowIfCancellationRequested();
-                feedback.Text=result.Count+" installation(s) found.";
+                feedback.Text=result.Count+" installation(s) found. Verify the publisher and folder before selecting a match.";
                 if(result.Count==0)return;
                 using(var dialog=new Form{Text="Choose installations to apply",StartPosition=FormStartPosition.CenterParent,Size=new Size(840,310),BackColor=BackColor,ForeColor=ForeColor}){
                     var grid=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=6,Padding=new Padding(12)};grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,115));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));dialog.Controls.Add(grid);

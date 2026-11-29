@@ -1,9 +1,6 @@
-AI Control Center v1.5
-* Added first-launch setup and editable service paths, working directories,
-  startup options, and ports where applicable.
-* Added cancellable installation discovery, folder scanning, and per-service
-  review of candidate installations before applying changes.
-* Added independent service selection and missing-installation reporting.
-* Retained dashboard startup toggles, per-user settings, verified service
-  controls, Tailscale integration, and individual maintenance actions.
-* Separated the public runtime package from development and recovery files.
+v1.5.1 — Security and reliability update
+
+- Resolve monitoring and maintenance helpers by installed location. Verify local program paths, script resolution, Node identity, and executable types.
+- Reject malformed or oversized settings and invalid ports. Limit scan size and skip linked paths. Retain existing preferences and the dashboard layout.
+- Restrict Git configuration, protocols, hooks and remotes. Open Stability Matrix manually. Keep VPN addresses out of the connection history.
+- Remove broadcast console shutdown, bound diagnostics, and keep incomplete ZIP files out of the final release path.

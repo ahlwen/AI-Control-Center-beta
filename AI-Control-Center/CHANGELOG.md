@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.5.1 — Security and reliability update
+
+- Resolve monitoring and maintenance helpers by installed location. Verify local program paths, script resolution, Node identity, and executable types.
+- Reject malformed or oversized settings and invalid ports. Limit scan size and skip linked paths. Retain existing preferences and the dashboard layout.
+- Restrict Git configuration, protocols, hooks and remotes. Open Stability Matrix manually. Keep VPN addresses out of the connection history.
+- Remove broadcast console shutdown, bound diagnostics, and keep incomplete ZIP files out of the final release path.
+
+
 ## v1.5 — First public GitHub release
 
 - Discover existing service installations, review multiple matches, and scan a selected drive or folder. Scans support cancellation.

@@ -14,8 +14,8 @@ using System.Windows.Forms;
 using System.Xml.Serialization;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Integration")]
-[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.5.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.1.0")]
 namespace AIControlCenter
 {
     [Serializable]
@@ -79,7 +79,7 @@ namespace AIControlCenter
         {
             if(configPath!=null) settingsPath=configPath;
             fresh=!File.Exists(settingsPath); settings = LoadSettings(); LocateVpn=ConfiguredVpn;
-            Text = "AI Control Center v1.5"; MinimumSize = new Size(860, 620); Size = new Size(1000, 720);
+            Text = "AI Control Center v1.5.1"; MinimumSize = new Size(860, 620); Size = new Size(1000, 720);
             StartPosition = FormStartPosition.CenterScreen; BackColor = Color.FromArgb(20, 23, 29); ForeColor = Color.FromArgb(230, 234, 240);
             Font = new Font("Segoe UI", 9F); BuildServices(); ApplyServiceSettings(); BuildUI(); ControlsForState();
             refreshTimer.Interval=2500;
@@ -95,15 +95,24 @@ namespace AIControlCenter
 
         AppSettings LoadSettings()
         {
-            try { if (File.Exists(settingsPath)) using (FileStream f = File.OpenRead(settingsPath)) return (AppSettings)new XmlSerializer(typeof(AppSettings)).Deserialize(f); }
-            catch { }
+            if (File.Exists(settingsPath)) {
+                try {
+                    using (var reader=Safety.SettingsReader(settingsPath)) {
+                        var config=(AppSettings)new XmlSerializer(typeof(AppSettings)).Deserialize(reader);
+                        if(config.StartupTimeoutSeconds<2 || config.StartupTimeoutSeconds>900 ||
+                           config.ShutdownTimeoutSeconds<2 || config.ShutdownTimeoutSeconds>300)
+                            throw new InvalidDataException("Timeout outside the supported range.");
+                        return config;
+                    }
+                } catch(Exception ex) { throw new InvalidDataException("Cannot safely load settings.xml. Restore a trusted backup or rename the file to use first-time setup. "+ex.GetBaseException().Message,ex); }
+            }
             return new AppSettings();
         }
         void SaveSettings()
         {
             Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
             string temp=settingsPath+"."+Guid.NewGuid().ToString("N")+".tmp";
-            try { using (FileStream f=File.Create(temp)) new XmlSerializer(typeof(AppSettings)).Serialize(f,settings);
+            try { using (FileStream f=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) new XmlSerializer(typeof(AppSettings)).Serialize(f,settings);
                 if(File.Exists(settingsPath))File.Replace(temp,settingsPath,null);else File.Move(temp,settingsPath);
             } finally {if(File.Exists(temp))File.Delete(temp);}
         }
@@ -215,11 +224,11 @@ namespace AIControlCenter
         { s.Status=state;if(s.StatusLabel!=null){s.StatusLabel.Text="● "+state.ToString();s.StatusLabel.ForeColor=state==State.Online?Color.LightGreen:state==State.Error?Color.Salmon:state==State.Starting||state==State.Stopping?Color.Khaki:Color.Silver;}if(s.Detail!=null)s.Detail.Text="127.0.0.1:"+s.Port+(String.IsNullOrEmpty(detail)?"":"   •   "+detail); }
         async Task RefreshGpu()
         {
-            try { var psi=new ProcessStartInfo("nvidia-smi.exe","--query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw --format=csv,noheader,nounits") {UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}; using(Process p=Process.Start(psi)){string line=await p.StandardOutput.ReadToEndAsync();await Task.Run(()=>p.WaitForExit(1200));string[] a=line.Trim().Split(',');if(a.Length>=4){int temp=Int32.Parse(a[0].Trim()),util=Int32.Parse(a[1].Trim()),used=Int32.Parse(a[2].Trim()),total=Int32.Parse(a[3].Trim());gpuLabel.Text="GPU  "+temp+"°C   "+util+"%"+(a.Length>4?"   "+a[4].Trim()+" W":"");vramBar.Maximum=Math.Max(1,total);vramBar.Value=Math.Min(used,vramBar.Maximum);vramLabel.Text=(used/1024.0).ToString("0.0")+" / "+(total/1024.0).ToString("0.0")+" GB VRAM";return;}} }catch{} gpuLabel.Text="GPU monitoring unavailable";vramLabel.Text="VRAM —";vramBar.Value=0;
+            try { var psi=new ProcessStartInfo(Safety.Tool("nvidia-smi.exe"),"--query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw --format=csv,noheader,nounits") {UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}; using(Process p=Process.Start(psi)){var read=Safety.ReadLimited(p.StandardOutput,16384);var drain=Safety.ReadLimited(p.StandardError,8192);if(!await Task.Run(()=>p.WaitForExit(2000))){p.Kill();throw new TimeoutException();}string line=await read;await drain;string[] a=line.Trim().Split(',');if(a.Length>=4){int temp=Int32.Parse(a[0].Trim()),util=Int32.Parse(a[1].Trim()),used=Int32.Parse(a[2].Trim()),total=Int32.Parse(a[3].Trim());gpuLabel.Text="GPU  "+temp+"°C   "+util+"%"+(a.Length>4?"   "+a[4].Trim()+" W":"");vramBar.Maximum=Math.Max(1,total);vramBar.Value=Math.Min(used,vramBar.Maximum);vramLabel.Text=(used/1024.0).ToString("0.0")+" / "+(total/1024.0).ToString("0.0")+" GB VRAM";return;}} }catch{} gpuLabel.Text="GPU monitoring unavailable";vramLabel.Text="VRAM —";vramBar.Value=0;
         }
-        void Log(Service s,string line) { if(s.Log==null||s.Log.IsDisposed)return; if(s.Log.InvokeRequired){try{s.Log.BeginInvoke(new Action<Service,string>(Log),s,line);}catch{}return;} s.Log.AppendText("["+DateTime.Now.ToString("HH:mm:ss")+"] "+line+Environment.NewLine); }
+        void Log(Service s,string line) { if(s.Log==null||s.Log.IsDisposed)return; if(line.Length>4096)line=line.Substring(0,4096); if(s.Log.InvokeRequired){try{s.Log.Invoke(new Action<Service,string>(Log),s,line);}catch{}return;} if(s.Log.TextLength>90000)s.Log.Text=s.Log.Text.Substring(45000); s.Log.AppendText("["+DateTime.Now.ToString("HH:mm:ss")+"] "+line+Environment.NewLine); }
         void OpenUrl(string url) { try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception ex){MessageBox.Show("Could not open browser: "+ex.Message,"AI Control Center",MessageBoxButtons.OK,MessageBoxIcon.Error);} }
     }
     static class Program
-    { [STAThread] static void Main(){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);bool first; using(var gate=new Mutex(true,@"Local\AIControlCenter-v1.1",out first)) { if(first) Application.Run(new MainForm()); else MessageBox.Show("AI Control Center is already running."); }} }
+    { [STAThread] static void Main(){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);bool first; using(var gate=new Mutex(true,@"Local\AIControlCenter-v1.1",out first)) { if(first) {try {Application.Run(new MainForm());}catch(InvalidDataException ex){MessageBox.Show(ex.Message,"AI Control Center settings");}} else MessageBox.Show("AI Control Center is already running."); }} }
 }

@@ -11,7 +11,7 @@ $compilerArgs = @(
     ('/out:' + (Join-Path $outDir 'AIControlCenter.exe')),
     '/reference:System.Runtime.Serialization.dll', '/reference:System.ServiceProcess.dll', '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll',
     '/reference:System.Windows.Forms.dll', '/reference:System.Management.dll', '/reference:System.Net.Http.dll',
-    (Join-Path $projectRoot 'WindowsForChrome.cs'), (Join-Path $projectRoot 'Tailscale.cs'), (Join-Path $projectRoot 'Dashboard.cs'), (Join-Path $projectRoot 'VpnDesktop.cs'), (Join-Path $projectRoot 'Installations.cs'), (Join-Path $projectRoot 'Setup.cs'), (Join-Path $projectRoot 'Desktop.cs'), (Join-Path $projectRoot 'Maintenance.cs'), (Join-Path $projectRoot 'Identity.cs'), (Join-Path $projectRoot 'Lifecycle.cs'), (Join-Path $projectRoot 'AIControlCenter.cs')
+    (Join-Path $projectRoot 'Safety.cs'), (Join-Path $projectRoot 'WindowsForChrome.cs'), (Join-Path $projectRoot 'Tailscale.cs'), (Join-Path $projectRoot 'Dashboard.cs'), (Join-Path $projectRoot 'VpnDesktop.cs'), (Join-Path $projectRoot 'Installations.cs'), (Join-Path $projectRoot 'Setup.cs'), (Join-Path $projectRoot 'Desktop.cs'), (Join-Path $projectRoot 'Maintenance.cs'), (Join-Path $projectRoot 'Identity.cs'), (Join-Path $projectRoot 'Lifecycle.cs'), (Join-Path $projectRoot 'AIControlCenter.cs')
 )
 & $compiler $compilerArgs
 if ($LASTEXITCODE -ne 0) { throw "Compiler failed with exit code $LASTEXITCODE" }

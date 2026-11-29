@@ -28,24 +28,52 @@ namespace AIControlCenter
 
         internal async Task<string> Command(string exe,string args,string dir)
         {
+            if(!Path.IsPathRooted(exe))exe=Safety.Tool(exe);
             var info=new ProcessStartInfo(exe,args){WorkingDirectory=dir,UseShellExecute=false,CreateNoWindow=true,
                 RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true};
             info.EnvironmentVariables["GIT_TERMINAL_PROMPT"]="0";
             info.EnvironmentVariables["GCM_INTERACTIVE"]="Never";
+            bool git=String.Equals(Path.GetFileName(exe),"git.exe",StringComparison.OrdinalIgnoreCase);
+            bool readRemote=git && args.Contains("remote get-url");
+            if(git) {
+                foreach(string variable in Environment.GetEnvironmentVariables().Keys)
+                    if(variable.StartsWith("GIT_",StringComparison.OrdinalIgnoreCase))info.EnvironmentVariables.Remove(variable);
+                info.EnvironmentVariables["GIT_TERMINAL_PROMPT"]="0";
+                info.EnvironmentVariables["GIT_CONFIG_NOSYSTEM"]="1";
+                info.EnvironmentVariables["GIT_CONFIG_GLOBAL"]="NUL";
+            }
             output(Path.GetFileName(exe)+" "+args);
             using(var p=new Process{StartInfo=info})
             {
                 var captured=new StringBuilder();
                 var errors=new StringBuilder();
-                p.OutputDataReceived+=(sender,e)=>{if(e.Data!=null){captured.AppendLine(e.Data); output(e.Data);}};
-                p.ErrorDataReceived+=(sender,e)=>{if(e.Data!=null){errors.AppendLine(e.Data); output(e.Data);}};
+                p.OutputDataReceived+=(sender,e)=>{if(e.Data!=null){if(captured.Length<4194304)captured.AppendLine(e.Data.Substring(0,Math.Min(e.Data.Length,4194304-captured.Length))); if(!readRemote)output(e.Data);}};
+                p.ErrorDataReceived+=(sender,e)=>{if(e.Data!=null){if(errors.Length<16384)errors.AppendLine(e.Data.Substring(0,Math.Min(e.Data.Length,16384-errors.Length))); if(!readRemote)output(e.Data);}};
                 p.Start(); p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine();
+                if(git && args.Contains("ls-remote ") && !await Task.Run(()=>p.WaitForExit(30000))){
+                    try{p.Kill();}catch(InvalidOperationException){}
+                    throw new TimeoutException("Upstream version check timed out.");
+                }
                 await Task.Run(()=>p.WaitForExit());
+                if(captured.Length>=4194304)throw new IOException("Command output exceeded the supported limit.");
                 if(p.ExitCode!=0) throw new IOException(Path.GetFileName(exe)+" exited with "+p.ExitCode+". "+errors.ToString().Trim());
                 return captured.ToString().Trim();
             }
         }
-        internal virtual Task<string> Git(string dir,string args) { return Command("git.exe",args,dir); }
+        internal virtual Task<string> Git(string dir,string args)
+        {
+            return Command("git.exe","-c core.hooksPath=NUL -c core.fsmonitor=false -c protocol.allow=never -c protocol.https.allow=always -c http.followRedirects=false -c fetch.recurseSubmodules=false "+args,dir);
+        }
+        internal async Task CheckRepository(string dir)
+        {
+            string metadata=Path.Combine(dir,".git");
+            Need(Safety.PlainLocal(metadata) && Directory.Exists(metadata) && Safety.PlainLocal(Path.Combine(metadata,"config")),
+                "Automatic maintenance requires a local standalone checkout. Use its owner to update linked or shared repositories.");
+            string keys=await Git(dir,"config --local --no-includes --name-only --list");
+            foreach(string key in keys.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries))
+                Need(Regex.IsMatch(key,@"^(core\.(repositoryformatversion|filemode|bare|logallrefupdates|symlinks|ignorecase|autocrlf)|remote\.origin\.(url|fetch)|branch\.[a-zA-Z0-9_./-]+\.(remote|merge|vscode-merge-base)|user\.(name|email))$"),
+                    "Nonstandard repository configuration. Use the installation's own updater.");
+        }
         internal Task<string> Head(string dir) { return Git(dir,"rev-parse HEAD"); }
 
         internal async Task<UpdatePlan> Check(string key,AppSettings s)
@@ -65,25 +93,27 @@ namespace AIControlCenter
                     "Package manager could not be verified. Use the owning application's updater.");
                 string manager=Path.Combine(Directory.GetParent(data).FullName,"StabilityMatrix.exe");
                 Need(File.Exists(manager),"Open Stability Matrix and update this package from its Packages screen. Manager executable was not found beside the data directory.");
+                await CheckRepository(dir);
                 return new UpdatePlan {Method="Stability Matrix package update",Before=await Head(dir),Manager=manager};
             }
             bool portable=comfy && File.Exists(Path.Combine(container,@"python_embeded\python.exe"));
             Need(Directory.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,".git")),"Unsupported installation. Could not verify a Git checkout or its package manager.");
+            await CheckRepository(dir);
             Need(EqualPath(await Git(dir,"rev-parse --show-toplevel"),dir),"The configured folder is not the repository root.");
             string origin=(await Git(dir,"remote get-url origin")).TrimEnd('/');
             string official=comfy?@"(?:comfyanonymous|Comfy-Org)/ComfyUI":@"SillyTavern/SillyTavern";
-            Need(Regex.IsMatch(origin,@"^(?:https://github\.com/|git@github\.com:)"+official+@"(?:\.git)?$",RegexOptions.IgnoreCase),"The origin is not the official upstream repository.");
+            Need(Regex.IsMatch(origin,@"^https://github\.com/"+official+@"(?:\.git)?$",RegexOptions.IgnoreCase),"The origin is not the official upstream repository.");
             string before=await Head(dir);
             string target,reference;
             if(portable)
             {
                 Need(File.Exists(Path.Combine(container,@"update\update_comfyui_stable.bat")),"Portable layout is incomplete. Stable updater marker missing.");
-                string tags=await Git(dir,"ls-remote --tags --refs origin");
+                string tags=await Git(dir,"ls-remote --tags --refs "+origin);
                 var stable=Regex.Matches(tags,@"(?m)^([0-9a-f]{40})\s+refs/tags/(v(\d+\.\d+\.\d+))\s*$")
                     .Cast<Match>().OrderByDescending(m=>new Version(m.Groups[3].Value)).FirstOrDefault();
                 Need(stable!=null,"No stable ComfyUI tag was found.");
                 reference="refs/tags/"+stable.Groups[2].Value;
-                string tagLines=await Git(dir,"ls-remote origin "+reference+" "+reference+"^{}");
+                string tagLines=await Git(dir,"ls-remote "+origin+" "+reference+" "+reference+"^{}");
                 target=tagLines.Split('\n').Last().Split('\t')[0].Trim();
             }
             else
@@ -92,7 +122,7 @@ namespace AIControlCenter
                 Need(Regex.IsMatch(branch,@"^[A-Za-z0-9][A-Za-z0-9._/-]*$"),"Unsupported branch name.");
                 Need(await Git(dir,"rev-parse --abbrev-ref @{u}")=="origin/"+branch,"Branch must track its matching official origin branch.");
                 reference="refs/heads/"+branch;
-                string remote=await Git(dir,"ls-remote --exit-code origin "+reference);
+                string remote=await Git(dir,"ls-remote --exit-code "+origin+" "+reference);
                 target=remote.Split('\t')[0].Trim();
             }
             Need(Regex.IsMatch(target,"^[0-9a-f]{40}$"),"Unable to verify the upstream revision.");
@@ -106,15 +136,17 @@ namespace AIControlCenter
                     "Configure the existing ComfyUI virtual-environment Python before updating dependencies.");
             }
             plan.Install=async delegate {
+                await CheckRepository(dir);
                 Need(await Head(dir)==before,"The installed revision changed. Check again.");
                 Need((await Git(dir,"status --porcelain --untracked-files=no")).Length==0,"Tracked files have local edits. Update stopped to preserve them.");
-                await Git(dir,"fetch --no-tags origin "+reference);
+                await Git(dir,"fetch --no-tags "+origin+" "+reference);
                 Need(await Git(dir,"rev-parse FETCH_HEAD^{commit}")==target,"The remote revision changed. Check again.");
                 await Git(dir,"merge-base --is-ancestor "+before+" "+target);
                 string changes=await Git(dir,"diff --no-renames --name-only "+before+" "+target);
                 string[] paths=changes.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
                 foreach(string file in paths)
                 {
+                    Need(!file.StartsWith("\"") && !Path.IsPathRooted(file),"Unusual upstream filename. Review the update manually.");
                     bool personal=Regex.IsMatch(file,@"^(?:data/|models/|user/|custom_nodes/|output/|input/|workflows/|extensions/|public/scripts/extensions/third-party/|config\.ya?ml$|extra_model_paths\.yaml$)",RegexOptions.IgnoreCase);
                     Need(!personal || !File.Exists(Path.Combine(dir,file)),"Upstream touches an existing protected file: "+file+". Review the change manually.");
                 }
@@ -199,7 +231,8 @@ namespace AIControlCenter
         }
         void UpdateLine(string line)
         {
-            if(InvokeRequired) { BeginInvoke(new Action<string>(UpdateLine),line); return; }
+            if(line.Length>4096)line=line.Substring(0,4096);
+            if(InvokeRequired) { Invoke(new Action<string>(UpdateLine),line); return; }
             if(updateOutput.TextLength>90000) updateOutput.Text=updateOutput.Text.Substring(45000);
             updateOutput.AppendText(line+Environment.NewLine);
         }
@@ -221,8 +254,8 @@ namespace AIControlCenter
                 bool matrix=plan.Manager!=null;
                 if(matrix)
                 {
-                    using(Process p=Process.Start(new ProcessStartInfo(plan.Manager){UseShellExecute=true})){}
-                    if(!ConfirmUpdate("In Stability Matrix, open Packages → ComfyUI → Check for Updates. Is an update available that you want to install?"))
+                    UpdateLine("Open your installed Stability Matrix from the Windows Start menu.");
+                    if(!ConfirmUpdate("Open your installed Stability Matrix yourself. In Stability Matrix, open Packages → ComfyUI → Check for Updates. Is an update available that you want to install?"))
                     { updateStatus.Text="Manager check finished. No update requested.";return; }
                 }
                 else if(!ConfirmUpdate("Update "+s.Name+" from "+plan.Before+" to "+plan.Target+" using "+plan.Method+"?\n\nA running server will stop. Active generation may be interrupted."))
@@ -241,6 +274,7 @@ namespace AIControlCenter
                     UpdateLine("Use Update on the ComfyUI card. Package installation progress is displayed in Stability Matrix.");
                     if(!ConfirmUpdate("Click Update on the ComfyUI card in Stability Matrix. Wait for completion there.\n\nDid the package update finish successfully?"))
                         throw new IOException("Manager update was not confirmed. Check the package console.");
+                    await updater.CheckRepository(settings.Root(s.Key));
                     string after=await updater.Head(settings.Root(s.Key));
                     if(after==plan.Before) throw new IOException("The ComfyUI revision is unchanged. An update could not be verified.");
                     UpdateLine("Installed revision: "+after);

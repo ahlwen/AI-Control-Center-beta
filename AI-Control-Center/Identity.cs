@@ -18,11 +18,6 @@ namespace AIControlCenter
         [DllImport("kernel32")] static extern bool ReadProcessMemory(IntPtr handle, IntPtr address, byte[] bytes, int size, out IntPtr read);
         [DllImport("shell32", CharSet=CharSet.Unicode)] static extern IntPtr CommandLineToArgvW(string cmd, out int count);
         [DllImport("kernel32")] static extern IntPtr LocalFree(IntPtr memory);
-        [DllImport("kernel32")] static extern bool AttachConsole(uint pid);
-        [DllImport("kernel32")] static extern bool FreeConsole();
-        [DllImport("kernel32")] static extern uint GetConsoleProcessList([Out] uint[] list, uint count);
-        [DllImport("kernel32")] static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
-        [DllImport("kernel32")] static extern bool GenerateConsoleCtrlEvent(uint signal, uint group);
 
         internal static int[] Listeners(int port)
         {
@@ -130,13 +125,14 @@ namespace AIControlCenter
 
         static bool PythonMatches(string image,string configured)
         {
+            if (!Safety.PlainLocal(image) || !Safety.PlainLocal(configured)) return false;
             if (Same(image,configured)) return true;
             string scripts=Path.GetDirectoryName(configured);
             if (String.IsNullOrEmpty(scripts)) return false;
             DirectoryInfo parent=Directory.GetParent(scripts);
             if (parent==null) return false;
             string cfg=Path.Combine(parent.FullName,"pyvenv.cfg");
-            if (!File.Exists(cfg)) return false;
+            if (!Safety.PlainLocal(cfg) || !File.Exists(cfg) || new FileInfo(cfg).Length>65536) return false;
             foreach(string line in File.ReadLines(cfg))
             {
                 string[] pair=line.Split(new[]{'='},2);
@@ -158,7 +154,7 @@ namespace AIControlCenter
             string[] args=Arguments(process.Id);
             if(key=="ollama") return Same(image,python) && args.Length>=2 && args[1]=="serve";
             bool comfy=key=="comfy";
-            if(comfy ? !PythonMatches(image,python) : !String.Equals(Path.GetFileName(image),"node.exe",StringComparison.OrdinalIgnoreCase)) return false;
+            if(comfy ? !PythonMatches(image,python) : !String.Equals(image,Discovery.OnPath("node.exe"),StringComparison.OrdinalIgnoreCase)) return false;
             int index=1;
             while(comfy && index<args.Length && new[]{"-u","-s","-E","-I","-B","-O"}.Contains(args[index])) index++;
             if(index>=args.Length || args[index].StartsWith("-")) return false;
@@ -193,17 +189,8 @@ namespace AIControlCenter
         }
         internal static bool Graceful(Process process)
         {
-            if(process.CloseMainWindow()) return true;
-            if(!AttachConsole((uint)process.Id)) return false;
-            try
-            {
-                uint[] clients=new uint[4];
-                uint count=GetConsoleProcessList(clients,4);
-                // CTRL+C is broadcast by Windows. Only signal an isolated server console.
-                if(count!=2 || !clients.Contains((uint)process.Id) || !clients.Contains((uint)Process.GetCurrentProcess().Id)) return false;
-                return SetConsoleCtrlHandler(IntPtr.Zero,true) && GenerateConsoleCtrlEvent(0,0);
-            }
-            finally { FreeConsole(); }
+            // A console broadcast cannot be limited to this verified process.
+            return process.CloseMainWindow();
         }
     }
 }

@@ -17,7 +17,7 @@ partial class Integration
         {
             // Substitute only network transport. All Git checks and mutations use real repositories.
             if(args.StartsWith("ls-remote ")) return base.Git(upstream,"rev-parse refs/heads/release");
-            if(args.StartsWith("fetch ")) args=args.Replace(" origin "," \""+upstream+".bundle\" ");
+            if(args.StartsWith("fetch ")) return Command("git.exe",args.Replace(" https://github.com/SillyTavern/SillyTavern.git "," \""+upstream+".bundle\" "),directory);
             return base.Git(directory,args);
         }
     }
