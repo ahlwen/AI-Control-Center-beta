@@ -118,3 +118,4 @@ Built out of a desire to make local AI just a little less complicated.
 
 <img width="850" alt="Setup" src="https://github.com/user-attachments/assets/a3d34c07-c821-4bfc-93d1-282289171364" />
 
+![Downloads](https://img.shields.io/github/downloads/ahlwen/AI-Control-Center-beta/total)
