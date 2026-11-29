@@ -1,2 +1,105 @@
-# AI-Control-Center-beta
-A lightweight Windows management dashboard for SillyTavern, Ollama, ComfyUI, and Tailscale.
+# AI Control Center
+
+**A lightweight Windows dashboard for managing your local AI environment.**
+
+AI Control Center simplifies the process of running multiple local AI services by bringing them together into a single, easy-to-use application.
+
+Originally developed as a personal utility to eliminate the inconvenience of manually launching and managing multiple AI services, it is now available to the community as a free, open-source application.
+
+## Download
+
+[Download AI Control Center — Windows x64](https://github.com/ahlwen/AI-Control-Center-beta/releases)
+
+**Current version:** v1.5.0 — Public Beta
+
+## Supported Services
+
+| Service | Function |
+|---|---|
+| SillyTavern | AI chat and roleplaying interface |
+| Ollama | Local language model hosting |
+| ComfyUI | AI image generation |
+| Tailscale | Secure remote connectivity |
+
+Services are installed separately. AI Control Center manages your existing installations.
+
+## Features
+
+- **Unified Dashboard** — Monitor and manage your AI services from one interface.
+- **Automatic Installation Discovery** — Scan your computer for supported AI services.
+- **Custom Installation Paths** — Support for standard, portable, and custom installation directories.
+- **Individual Service Controls** — Start and stop services independently.
+- **Customizable Start All** — Choose which services launch together using individual dashboard toggles.
+- **Stop All** — Shut down all managed services.
+- **External Process Detection** — Detect supported services started outside AI Control Center.
+- **Tailscale Integration** — Launch, connect, disconnect, and monitor Tailscale.
+- **Remote Access** — Easily copy your remote SillyTavern address for use on other devices.
+- **System Tray Integration** — Keep the application accessible without cluttering your desktop.
+- **Service Logging** — Monitor service output and troubleshoot startup problems.
+- **Persistent Settings** — Automatically retain your configuration and preferences.
+- **Guided First-Time Setup** — Quickly configure your environment on a new installation.
+
+## Installation
+
+1. Download the Windows x64 ZIP from the Releases page.
+2. Extract the ZIP to a directory of your choice.
+3. Launch `AIControlCenter.exe`.
+4. Use the automatic installation scanner or manually configure your service paths.
+5. Select which services you want included in Start All.
+
+Keep `AIControlCenter.exe.config` alongside the executable.
+
+You do not need to install every supported service. AI Control Center can manage whichever services you have available.
+
+## System Requirements
+
+- Windows 11 x64
+- Required Windows .NET Framework runtime
+- At least one supported AI service installed separately
+
+Hardware requirements for individual AI services depend on their respective applications and models.
+
+## Design Philosophy
+
+AI Control Center is designed to remain lightweight, practical, and unobtrusive.
+
+It is not intended to replace SillyTavern, Ollama, ComfyUI, or Tailscale. Instead, it provides a convenient way to manage these independent applications together.
+
+The goal is simple: spend less time managing your AI environment and more time actually using it.
+
+## Development Status
+
+AI Control Center is currently in public beta.
+
+Version 1.5 has passed 61 automated checks, including configuration migration, installation discovery, service management, and application relocation.
+
+Testing across additional Windows installations is ongoing. Some live service operations and hardware-specific behaviors have not yet been independently verified.
+
+## Feedback and Bug Reports
+
+Feedback, suggestions, and bug reports are welcome.
+
+When reporting an issue, please include:
+
+- AI Control Center version
+- Windows version
+- Affected service
+- Description of the problem
+- Steps to reproduce the issue
+- Relevant screenshots or logs, with personal information removed
+
+Please use the repository's Issues section.
+
+## License
+
+AI Control Center is free and open-source software released under the MIT License.
+
+## Disclaimer
+
+AI Control Center is an independent project and is not officially affiliated with SillyTavern, Ollama, ComfyUI, or Tailscale.
+
+All third-party applications remain subject to their respective licenses and terms.
+
+---
+
+Built out of a desire to make local AI just a little less complicated.
