@@ -1,0 +1,78 @@
+PASS existing settings loaded into v1.5.1 form
+PASS offline buttons
+PASS default selection excludes ComfyUI
+PASS default Start All launches selected services and wakes daemon
+PASS real fixture tray launch and duplicate suppression
+PASS manual start works for excluded service
+PASS repeat start suppressed
+PASS zero selection is inert
+PASS new form restores persisted toggles
+PASS ComfyUI-only Start All
+PASS controller-launched servers stopped
+PASS external pre-bind startup disables both controls
+PASS no duplicate during external startup
+PASS unrelated Node listener protected
+PASS verified external stop: comfy
+PASS verified external stop: ollama
+PASS verified external stop: tavern
+PASS external stop detected
+PASS exit during shutdown reconciled
+PASS overlapping operations blocked
+PASS saved v1 setting name retained
+PASS non-local or ambiguous path rejected
+PASS non-local or ambiguous path rejected
+PASS non-local or ambiguous path rejected
+PASS non-local or ambiguous path rejected
+PASS invalid saved port rejected before probing or launching
+PASS unrelated interpreter filename rejected without execution
+PASS invalid frontend scheme, credentials, path or query rejected
+PASS invalid frontend scheme, credentials, path or query rejected
+PASS invalid frontend scheme, credentials, path or query rejected
+PASS invalid frontend scheme, credentials, path or query rejected
+PASS relative startup path stays inside selected installation
+PASS malformed settings refused and preserved
+PASS DTD rejected without resolving external data
+PASS oversize settings rejected
+PASS unexpected repository option refused before update transport
+PASS batch argument with shell metacharacter refused before process creation
+PASS maintenance helper resolved outside fixture directory
+PASS v1.1 XML gains browser defaults without replacing preferences
+PASS ComfyUI opens frontend root on configured port
+PASS custom SillyTavern frontend
+PASS Chrome app launch arguments
+PASS default browser when Chrome absent
+PASS default browser after Chrome launch failure
+PASS normal browser option
+PASS WinGet upgrade and current package detection
+PASS upstream update detected
+PASS declining leaves server and checkout intact
+PASS approved update restores running fixture
+PASS progress captured and chat preserved
+PASS up-to-date checkout detected
+PASS update failure shown, tracked edits preserved
+PASS unknown package manager refused
+PASS compiled application loaded from relocated fixture directory
+PASS service lifecycle ran from a path with spaces, ampersand and percent
+PASS multiple installations and portable embedded Python discovered
+PASS scanner did not execute startup files
+PASS scan cancellation
+PASS review stages choice without changing current settings
+PASS manual working directory and port applied
+PASS missing installation skipped while available services run
+PASS fresh form does not create settings before setup
+PASS first-launch setup completes and writes a clean per-user configuration
+PASS skipped services saved without fixture paths
+PASS Start All and Stop All use plain up/down once
+PASS older settings leave startup/exit VPN automation off
+PASS external VPN connection detected
+PASS remote URL uses self IPv4 and configured port
+PASS disabled stale URL and actions: NeedsLogin
+PASS disabled stale URL and actions: NeedsMachineAuth
+PASS disabled stale URL and actions: Denied
+PASS disabled stale URL and actions: Starting
+PASS missing CLI explained
+PASS auto-connect on launch selection
+PASS exit shutdown verified port 64021
+PASS exit shutdown verified port 64022
+PASS exit shutdown verified port 64023
+PASS disconnect on exit confirmed

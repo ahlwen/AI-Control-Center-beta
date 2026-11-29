@@ -6,7 +6,7 @@ A Windows x64 desktop dashboard for SillyTavern, Ollama, ComfyUI, and Tailscale.
 
 ## Install on Windows 11 x64
 
-1. Open the **Releases** section of this repository. Under the v1.5 release assets, download **AI-Control-Center-v1.5-Public-Windows-x64.zip**.
+1. Open the **Releases** section of this repository. Under the v1.5.1 release assets, download **AI-Control-Center-v1.5.1-Public-Windows-x64.zip**.
 2. Right-click the ZIP, choose **Extract All**, and open the extracted folder. Keep the executable and its adjacent configuration file together.
 3. Run **AIControlCenter.exe**. The app uses the Windows .NET Framework 4.8 runtime and runs under your Windows account. Install separately whichever managed services you intend to use.
 4. In first-time setup, choose **Scan for Installations**. For a portable or unusual location, choose **Scan drive / folder** and select its parent folder. Review the candidates, or use **Browse** to supply paths manually.
@@ -33,7 +33,7 @@ Use 64-bit Windows PowerShell from the repository root. The build script uses th
 ```powershell
 .\Build-Windows.ps1
 .\tests\Run-Windows.ps1
-.\Package-Public.ps1 -Destination ..\AI-Control-Center-v1.5-Public-Windows-x64.zip
+.\Package-Public.ps1 -Destination ..\AI-Control-Center-v1.5.1-Public-Windows-x64.zip
 ```
 
 Choose a new destination for the ZIP. The packaging script includes the executable, runtime configuration, end-user README, changelog, and license. The Windows fixture suite covers discovery, setup, service controls, frontend launching, Tailscale, and maintenance. Live VPN changes, real third-party upgrades, and hardware readings require integration testing with those installations.
@@ -41,3 +41,40 @@ Choose a new destination for the ZIP. The packaging script includes the executab
 ## License
 
 The controller, tests, documentation, and application screenshots are released under the [MIT License](LICENSE). See the [third-party review](docs/third-party.md) for the scope of the release.
+
+
+## Security and compatibility in v1.5.1
+
+Run as your normal Windows user. Keep the extracted application and each
+managed installation in a location writable only by people you trust.
+Scanning checks installation layout. It does not authenticate publishers.
+Review the complete path, launch arguments, working directory and actual port
+before enabling a service or automatic startup. A settings file can select
+programs to execute as your user. Do not import settings from untrusted sources.
+Service output is visible in the local UI and may contain private information.
+
+Use a local fixed or removable drive. Network paths and paths through junctions
+or symbolic links are unsupported for managed programs. Use the actual local
+target. A custom Tailscale path must be selected explicitly if it is outside
+the standard locations. A Node listener must match the resolved Node executable
+on PATH and the configured server script. If the verified path differs, stop
+the service in its own interface. Headless services can require targeted force
+termination, which can interrupt writes or active generation.
+
+The scan finds installations; it does not discover custom listening ports.
+Enter a service's actual port under Settings > Configure services. The frontend
+address controls browser navigation. Remote access still depends on the
+service bind address, its authentication, and the existing network policies.
+The controller does not configure those policies.
+
+Automatic Git maintenance supports conventional standalone HTTPS checkouts.
+Repositories with custom configuration, SSH remotes, or linked worktrees may
+require their own updater. Open Stability Matrix yourself for its managed
+packages. The controller does not authenticate upstream commit signers or
+provide transactional rollback for package, model, or Python environment
+changes. Keep a backup before maintenance. Use trusted update sources.
+
+The Windows executable is unsigned. Verify the downloaded ZIP with
+Get-FileHash -Algorithm SHA256 and compare it to a checksum obtained through
+a trusted channel. Microsoft services the .NET Framework through Windows.
+See SECURITY-AUDIT.md in the source release for findings and test limits.

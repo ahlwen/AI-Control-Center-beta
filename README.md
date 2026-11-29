@@ -1,6 +1,6 @@
 **AI-Assisted Development Disclaimer**
 
-AI Control Center was developed using ChatGPT with my guidance, feedback, and hands-on testing. I am not a professional programmer. This project was originally created for personal use and is being shared freely with the community. Bugs and compatibility issues may exist. Anyone interested in improving, modifying, or continuing development is welcome to do so under the MIT license.This application has undergone functional testing but has not received an independent security audit. Users are encouraged to review the source code before use. Contributions, security reviews, and improvements from experienced developers are welcome.
+AI Control Center was developed using ChatGPT with my guidance, feedback, and hands-on testing. I am not a professional programmer. This project was originally created for personal use and is being shared freely with the community. Bugs and compatibility issues may exist. Anyone interested in improving, modifying, or continuing development is welcome to do so under the MIT license. This application has undergone functional testing but has not received an independent security audit. Users are encouraged to review the source code before use. Contributions, security reviews, and improvements from experienced developers are welcome.
 
 # AI Control Center
 
@@ -14,7 +14,7 @@ Originally developed as a personal utility to eliminate the inconvenience of man
 
 [Download AI Control Center — Windows x64](https://github.com/ahlwen/AI-Control-Center-beta/releases)
 
-**Current version:** v1.5.0 — Public Beta
+**Release candidate:** v1.5.1 — security and reliability update
 
 ## Supported Services
 
@@ -51,7 +51,7 @@ Services are installed separately. AI Control Center manages your existing insta
 4. Use the automatic installation scanner or manually configure your service paths.
 5. Select which services you want included in Start All.
 
-Keep `AIControlCenter.exe.config` alongside the executable.
+Keep `AIControlCenter.exe.config` alongside the executable. Use a trusted local folder and run as your normal Windows user. Verify the ZIP checksum before upgrading. The scanner finds installations; enter any custom listening port yourself. Review the [security and compatibility notes](AI-Control-Center/README.md#security-and-compatibility-in-v151).
 
 You do not need to install every supported service. AI Control Center can manage whichever services you have available.
 
@@ -75,7 +75,7 @@ The goal is simple: spend less time managing your AI environment and more time a
 
 AI Control Center is currently in public beta.
 
-Version 1.5 has passed 61 automated checks, including configuration migration, installation discovery, service management, and application relocation.
+Version 1.5.1 passed 78 isolated Windows checks. A separate migration test preserved existing settings. The [AI-assisted security review](AI-Control-Center/SECURITY-AUDIT.md) identifies the remaining risks and live scenarios that still require testing.
 
 Testing across additional Windows installations is ongoing. Some live service operations and hardware-specific behaviors have not yet been independently verified.
 
@@ -117,3 +117,4 @@ Built out of a desire to make local AI just a little less complicated.
 ### First-Time Setup
 
 <img width="850" alt="Setup" src="https://github.com/user-attachments/assets/a3d34c07-c821-4bfc-93d1-282289171364" />
+
