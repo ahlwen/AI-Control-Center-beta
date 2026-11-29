@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -13,6 +14,8 @@ namespace AIControlCenter
     {
         internal static string Address(string host,int port)
         {
+            if((host??"").Any(Char.IsControl)) throw new ArgumentException("Invalid hostname.");
+            if(port<1 || port>65535) throw new ArgumentOutOfRangeException("port");
             Uri uri;
             host=(host??"").Trim();
             if(!Uri.TryCreate(host.Contains("://")?host:"http://"+host,UriKind.Absolute,out uri) ||
@@ -26,12 +29,12 @@ namespace AIControlCenter
             using(var key=root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe"))
             {
                 string file=key==null?"":Convert.ToString(key.GetValue("")).Trim('"');
-                if(File.Exists(file)) return file;
+                if(Safety.PlainLocal(file) && String.Equals(Path.GetFileName(file),"chrome.exe",StringComparison.OrdinalIgnoreCase) && File.Exists(file)) return file;
             }
             foreach(var folder in new[]{Environment.SpecialFolder.ProgramFiles,Environment.SpecialFolder.ProgramFilesX86,Environment.SpecialFolder.LocalApplicationData})
             {
                 string file=Path.Combine(Environment.GetFolderPath(folder),@"Google\Chrome\Application\chrome.exe");
-                if(File.Exists(file)) return file;
+                if(Safety.PlainLocal(file) && String.Equals(Path.GetFileName(file),"chrome.exe",StringComparison.OrdinalIgnoreCase) && File.Exists(file)) return file;
             }
             return null;
         }

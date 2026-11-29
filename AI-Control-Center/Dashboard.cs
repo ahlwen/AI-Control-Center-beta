@@ -19,7 +19,7 @@ namespace AIControlCenter
         void WriteSelection(string changed)
         {
             var doc=new XmlDocument{PreserveWhitespace=true,XmlResolver=null};
-            if(File.Exists(settingsPath)) doc.Load(settingsPath);
+            if(File.Exists(settingsPath)) {using(var reader=Safety.SettingsReader(settingsPath))doc.Load(reader);}
             else doc.AppendChild(doc.CreateElement("AppSettings"));
             var root=doc.DocumentElement;
             if(root==null || root.Name!="AppSettings") throw new IOException("Unrecognized settings file.");
@@ -37,7 +37,7 @@ namespace AIControlCenter
             string temporary=settingsPath+"."+Guid.NewGuid().ToString("N")+".tmp";
             try
             {
-                doc.Save(temporary);
+                using(var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))doc.Save(stream);
                 if(File.Exists(settingsPath))
                 {
                     string backup=settingsPath+".pre-v1.4.bak";

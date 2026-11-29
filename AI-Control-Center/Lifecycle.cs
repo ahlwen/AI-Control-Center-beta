@@ -136,7 +136,7 @@ namespace AIControlCenter
                 if(selected && !(key=="ollama"?settings.AutoStartOllama:key=="comfy"?settings.AutoStartComfy:settings.AutoStartTavern)) continue;
                 await StartService(services[key]);
             }
-            if(selected ? settings.AutoConnectTailscale : switches["tailscale"].Checked) await ChangeVpn(true);
+            if(settings.ManageVpn && (selected ? settings.AutoConnectTailscale : switches["tailscale"].Checked)) await ChangeVpn(true);
             if((selected ? settings.AutoStartTavern : switches["tavern"].Checked) && settings.OpenTavernWhenReady && services["tavern"].Status==State.Online)
                 OpenFrontend(services["tavern"]);
         }
@@ -147,6 +147,7 @@ namespace AIControlCenter
             var names=new System.Collections.Generic.List<string>();
             foreach(string token in tokens)
             {
+                if(names.Count>0 && token.IndexOfAny("&|<>^%!".ToCharArray())>=0)throw new ArgumentException("Shell metacharacters are unsupported in batch arguments.");
                 if(token.Contains("\"") || token.Any(Char.IsControl))throw new ArgumentException("Batch arguments cannot contain embedded quotes or control characters.");
                 string name="ACC_LAUNCH_VALUE_"+names.Count;
                 info.EnvironmentVariables[name]=token;
@@ -227,7 +228,7 @@ namespace AIControlCenter
                 await Task.Delay(120);
                 original=await Inspect(s);
                 Display(s,original);
-                if(original.Problem!=null) { Log(s,original.Problem); return settings.Problem(s.Key)!=null; }
+                if(original.Problem!=null) { Log(s,original.Problem); return !settings.Managed(s.Key); }
             }
             if(original.Pid==0) { if(original.PendingPid!=0 || LauncherAlive(s)) Log(s,"Waiting for a verified listening port before shutdown."); return original.PendingPid==0 && !LauncherAlive(s); }
             SetState(s,State.Stopping,"Waiting for PID "+original.Pid);
@@ -305,7 +306,7 @@ namespace AIControlCenter
         async Task StopAllManaged()
         {
             await StopGroup();
-            if(LocateVpn()!=null) await ChangeVpn(false);
+            if(settings.ManageVpn && LocateVpn()!=null) await ChangeVpn(false);
         }
 
         async Task<bool> StopGroup()

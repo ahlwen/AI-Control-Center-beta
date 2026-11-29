@@ -94,7 +94,7 @@ partial class Integration
     }
     static async Task Suite()
     {
-        Check(form.Text.EndsWith("v1.5") && ((AppSettings)Field("settings")).OllamaKeepAlive=="7m","existing settings loaded into v1.5 form");
+        Check(form.Text.EndsWith("v1.5.1") && ((AppSettings)Field("settings")).OllamaKeepAlive=="7m","existing settings loaded into v1.5.1 form");
         Check(Button("comfy","Start").Enabled && !Button("comfy","Stop").Enabled,"offline buttons");
         await Call("Run",new Func<Task>(()=>Call("StartGroup",false)));
         var toggles=(System.Collections.Generic.Dictionary<string,CheckBox>)Field("switches");
@@ -178,6 +178,7 @@ partial class Integration
         await Call("StartGroup",false);
         typeof(MainForm).GetMethod("SaveSettings",Hidden).Invoke(form,null);
         Check(File.ReadAllText(Path.Combine(dir,"settings.xml")).Contains("<StopOnExit>true</StopOnExit>"),"saved v1 setting name retained");
+        await SecurityChecks();
         await Features();
         await Portability();
         var config=(AppSettings)Field("settings");

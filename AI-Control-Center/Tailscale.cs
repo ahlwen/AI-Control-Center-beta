@@ -56,13 +56,13 @@ namespace AIControlCenter
         {
             var dirs=new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
                 Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)}
-                .Select(d=>Path.Combine(d,"Tailscale")).Concat((Environment.GetEnvironmentVariable("PATH")??"").Split(';'));
+                .Select(d=>Path.Combine(d,"Tailscale"));
             foreach(string raw in dirs)
             {
                 string dir=raw.Trim().Trim('"');
                 if(!Path.IsPathRooted(dir)) continue;
                 string path=Path.Combine(dir,"tailscale.exe");
-                if(File.Exists(path)) return path;
+                if(Safety.PlainLocal(path) && File.Exists(path)) return path;
             }
             return null;
         }
@@ -73,8 +73,14 @@ namespace AIControlCenter
                 RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true}})
             {
                 p.Start(); p.StandardInput.Close();
-                var stdout=Task.Run(()=>p.StandardOutput.ReadToEnd()); var stderr=Task.Run(()=>p.StandardError.ReadToEnd());
+                var stdout=Safety.ReadLimited(p.StandardOutput,262144); var stderr=Safety.ReadLimited(p.StandardError,16384);
+                bool probe=args.StartsWith("status ",StringComparison.Ordinal);
+                if(probe && !await Task.Run(()=>p.WaitForExit(3000)).ConfigureAwait(false)) {
+                    try {p.Kill();}catch(InvalidOperationException){}
+                    throw new IOException("Tailscale status probe timed out.");
+                }
                 await Task.Run(()=>p.WaitForExit()).ConfigureAwait(false);
+                await Task.WhenAll(stdout,stderr).ConfigureAwait(false);
                 return new CliResult{Code=p.ExitCode,Output=await stdout.ConfigureAwait(false),Error=await stderr.ConfigureAwait(false)};
             }
         }
@@ -83,10 +89,10 @@ namespace AIControlCenter
             string detail=(raw??"").Trim();
             if(detail.Length>500) detail=detail.Substring(0,500);
             if(detail.IndexOf("denied",StringComparison.OrdinalIgnoreCase)>=0 || detail.IndexOf("permission",StringComparison.OrdinalIgnoreCase)>=0)
-                return "Permission denied. Use the Windows account allowed to control Tailscale. "+detail;
+                return "Permission denied. Use the Windows account allowed to control Tailscale.";
             if(detail.IndexOf("login",StringComparison.OrdinalIgnoreCase)>=0 || detail.IndexOf("log in",StringComparison.OrdinalIgnoreCase)>=0)
                 return "Sign in from the Tailscale tray app, then retry.";
-            return "Check that the Tailscale Windows service is running. "+detail;
+            return "Check that the Tailscale Windows service is running.";
         }
         void VpnLine(string line)
         {
@@ -98,7 +104,7 @@ namespace AIControlCenter
             vpnIndicator.Text="● "+state;
             vpnIndicator.ForeColor=state=="Online"?Color.LightGreen:state=="Offline"?Color.Silver:state=="Error"?Color.Salmon:Color.Khaki;
             vpnDetail.Text="Desktop: "+trayState+"   |   Service: "+serviceState+"   |   "+detail;
-            string line=state+" | "+detail;
+            string line=state=="Online"?"Online | VPN connected.":state+" | "+detail;
             if(line!=lastVpnLine){VpnLine(line);lastVpnLine=line;}
         }
         async Task RefreshVpn()
@@ -149,6 +155,7 @@ namespace AIControlCenter
             try
             {
                 await RefreshVpn();
+                if(!settings.ManageVpn)return false;
                 if(connect && VpnIdle && (serviceState=="Stopped" || trayState=="Closed" || serviceState=="StartPending")) await PrepareVpn();
                 if(!connect && serviceState=="Stopped") return true;
                 string desired=connect?"Running":"Stopped";

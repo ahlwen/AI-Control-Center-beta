@@ -18,7 +18,7 @@ namespace AIControlCenter
         {
             if(cli==null)return null;
             string path=String.IsNullOrWhiteSpace(settings.VpnTray)?Path.Combine(Path.GetDirectoryName(cli),"tailscale-ipn.exe"):settings.VpnTray;
-            return File.Exists(path)?path:null;
+            return Safety.PlainLocal(path) && File.Exists(path)?path:null;
         }
         internal virtual string ReadTray(string path)
         {

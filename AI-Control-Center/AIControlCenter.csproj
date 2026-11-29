@@ -19,7 +19,7 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="WindowsForChrome.cs" /><Compile Include="Tailscale.cs" /><Compile Include="Dashboard.cs" /><Compile Include="VpnDesktop.cs" /><Compile Include="Installations.cs" /><Compile Include="Setup.cs" /><Compile Include="Desktop.cs" /><Compile Include="Maintenance.cs" /><Compile Include="Identity.cs" /><Compile Include="Lifecycle.cs" /><Compile Include="AIControlCenter.cs" />
+    <Compile Include="Safety.cs" /><Compile Include="WindowsForChrome.cs" /><Compile Include="Tailscale.cs" /><Compile Include="Dashboard.cs" /><Compile Include="VpnDesktop.cs" /><Compile Include="Installations.cs" /><Compile Include="Setup.cs" /><Compile Include="Desktop.cs" /><Compile Include="Maintenance.cs" /><Compile Include="Identity.cs" /><Compile Include="Lifecycle.cs" /><Compile Include="AIControlCenter.cs" />
     <None Include="AIControlCenter.exe.config" />
     <None Include="Build-Windows.ps1" />
     <None Include="README.md" />
