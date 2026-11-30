@@ -108,6 +108,7 @@ namespace AIControlCenter
             allStart.Enabled=(enabled && workflows.Applications.Any(a=>workflows.Active.Members.Contains(a.Id) && Runtime(a).CanStart)) || (switches["tailscale"].Checked && vpnStart.Enabled) || services.Values.Any(s=>switches[s.Key].Checked && s.Start.Enabled);
             allStop.Enabled=(enabled && customStates.Values.Any(s=>s.CanClose)) || vpnStop.Enabled || services.Values.Any(s=>s.Stop.Enabled);
             EnableSettings(tabs.TabPages[4],enabled);
+            if(serviceUpdateActions!=null)serviceUpdateActions.Enabled=enabled;
         }
         async Task Run(Func<Task> action)
         {

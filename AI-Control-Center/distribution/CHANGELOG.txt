@@ -1,3 +1,9 @@
+## v1.8.1 - Interface Refinements
+
+- Grouped preset controls and separated frontend shortcuts.
+- Moved application and service maintenance into Updates, reorganized Settings, and added a Credits tab.
+- Preserves existing profiles, presets and opt-in automatic update behavior.
+
 ## v1.8.0 - Automatic Updates
 
 - Added public GitHub stable-release checks, release notes, download progress and four update preferences. Manual checking is the default.

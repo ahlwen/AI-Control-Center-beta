@@ -10,7 +10,7 @@ namespace AIControlCenter
         readonly Label ramLabel=new Label {AutoSize=true};
         readonly ArcanePanel hero=new ArcanePanel();
         readonly ToolTip tips=new ToolTip { BackColor=ArcaneTheme.Panel,ForeColor=ArcaneTheme.Text,OwnerDraw=true };
-        internal const string ReleaseTitle="AI Control Center v1.8.0 — Arcane Workshop";
+        internal const string ReleaseTitle="AI Control Center v1.8.1 - Arcane Workshop";
 
         void BuildWorkshopHeader(TableLayoutPanel root)
         {
@@ -25,7 +25,7 @@ namespace AIControlCenter
             emblem.Disposed+=delegate {emblem.Image.Dispose();}; hero.Controls.Add(emblem);
             var title=new Label {Text="AI Control Center",AutoSize=true,Location=new Point(80,37),
                 Font=new Font("Segoe UI Semibold",20),ForeColor=ArcaneTheme.Text,BackColor=Color.Transparent};
-            var version=new Label {Text="ARCANE WORKSHOP   /   v1.8.0",AutoSize=true,
+            var version=new Label {Text="ARCANE WORKSHOP   /   v1.8.1",AutoSize=true,
                 Location=new Point(83,79),ForeColor=ArcaneTheme.Gold,BackColor=Color.Transparent};
             hero.Controls.Add(title);hero.Controls.Add(version);
             systemMetrics.Location=new Point(22,123);systemMetrics.BackColor=Color.Transparent;hero.Controls.Add(systemMetrics);
@@ -48,9 +48,7 @@ namespace AIControlCenter
 
         void AddAppearance(TableLayoutPanel grid)
         {
-            int section=grid.RowCount++;
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute,34));
-            grid.Controls.Add(ArcaneTheme.Heading("Appearance"),0,section);
+            Section(grid,"Appearance");
             var enabled=new CheckBox {Name="ShowArtwork",Text="Show workshop artwork",AutoSize=true,Checked=settings.ShowArtwork};
             var level=new NumericUpDown {Name="ArtworkIntensity",Minimum=0,Maximum=100,Increment=5,Width=65,
                 AccessibleName="Background intensity percent",Value=settings.ArtworkIntensity};

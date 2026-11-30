@@ -12,9 +12,13 @@ AI Control Center simplifies the process of running multiple local AI services b
 
 Originally developed as a personal utility to eliminate the inconvenience of manually launching and managing multiple AI services, it is now available to the community as a free, open-source application.
 
+## Interface refinements in v1.8.1
+
+The dashboard groups startup presets with service controls. The Updates tab brings application and service updates together, Settings keeps Save Settings visible, and Credits recognizes ahlwen and ChatGPT.
+
 ## Automatic Updates in v1.8.0
 
-The development build adds stable-release notifications and verified portable updates. See the [update and recovery guide](AI-Control-Center/docs/automatic-updates.md).
+Version 1.8.0 introduced stable-release notifications and verified portable updates. See the [update and recovery guide](AI-Control-Center/docs/automatic-updates.md).
 
 ## Workflow Management in v1.7.0
 
@@ -24,7 +28,7 @@ Organize your built-in services and local Windows applications into named startu
 
 [Download AI Control Center — Windows x64](https://github.com/ahlwen/AI-Control-Center-beta/releases)
 
-**Current release:** [v1.7.0 - Workflow Management](https://github.com/ahlwen/AI-Control-Center-beta/releases/tag/v1.7.0)
+**Current release:** [v1.8.1 - Interface Refinements](https://github.com/ahlwen/AI-Control-Center-beta/releases/tag/v1.8.1)
 
 ## Supported Services
 

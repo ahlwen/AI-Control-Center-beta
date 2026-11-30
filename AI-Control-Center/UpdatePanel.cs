@@ -29,7 +29,7 @@ namespace AIControlCenter
             grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var block=new TableLayoutPanel{ColumnCount=1,AutoSize=true,Dock=DockStyle.Top,Padding=new Padding(0,8,0,10)};
             grid.Controls.Add(block,0,row);grid.SetColumnSpan(block,2);
-            block.Controls.Add(ArcaneTheme.Heading("AI Control Center updates"));
+            block.Controls.Add(ArcaneTheme.Heading("AI Control Center Updates"));
             var mode=new ArcaneComboBox{Width=300,DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="Update preference"};
             mode.Items.AddRange(new object[]{"Manual checks only","Automatically check and notify","Download and ask before installing","Download and install on exit"});
             mode.SelectedIndex=(int)settings.UpdateMode;block.Controls.Add(mode);
@@ -41,8 +41,8 @@ namespace AIControlCenter
                 try{var saved=LoadSettings();saved.UpdateMode=next;WriteSettings(saved);}catch(Exception ex){settings.UpdateMode=previous;mode.SelectedIndex=(int)previous;MessageBox.Show(this,ex.Message,Text);}
             };
             var actions=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill};
-            checkUpdate=WorkflowEditor.Button("Check for updates");getUpdate=WorkflowEditor.Button("Download");applyUpdate=WorkflowEditor.Button("Install and restart");
-            actions.Controls.AddRange(new Control[]{checkUpdate,getUpdate,applyUpdate,downloadProgress});block.Controls.Add(actions);
+            checkUpdate=MakeButton("Check for updates",ButtonRole.Primary,150);getUpdate=MakeButton("Download",ButtonRole.Secondary,100);applyUpdate=MakeButton("Install and restart",ButtonRole.Secondary,150);
+            actions.Controls.AddRange(new Control[]{checkUpdate,getUpdate,applyUpdate,downloadProgress});downloadProgress.Margin=new Padding(4,10,0,0);block.Controls.Add(actions);
             block.Controls.Add(appUpdateStatus);releaseNotes.Height=68;releaseNotes.AccessibleName="Available release notes";block.Controls.Add(releaseNotes);
             checkUpdate.Click+=async delegate{await UpdateAction(false,false);};
             getUpdate.Click+=async delegate{await UpdateAction(true,false);};
@@ -69,7 +69,7 @@ namespace AIControlCenter
                     if(offered==null){appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · No newer stable release.";return;}
                     releaseNotes.Text=offered.body??"";
                     appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · Available "+offered.tag_name;
-                    if(automatic && settings.UpdateMode!=UpdatePreference.Manual)tray.ShowBalloonTip(4000,"AI Control Center",offered.tag_name+" is available. See Settings for details.",ToolTipIcon.Info);
+                    if(automatic && settings.UpdateMode!=UpdatePreference.Manual)tray.ShowBalloonTip(4000,"AI Control Center",offered.tag_name+" is available. See Updates for details.",ToolTipIcon.Info);
                     download=automatic && (settings.UpdateMode==UpdatePreference.Download || settings.UpdateMode==UpdatePreference.InstallOnExit);
                 }
                 if(!download || offered==null)return;
@@ -83,7 +83,7 @@ namespace AIControlCenter
                     await Task.Run(()=>updater.Unpack(temp,offered,binary));updateCancel.Token.ThrowIfCancellationRequested();
                     if(File.Exists(updater.Package))File.Replace(temp,updater.Package,null);else File.Move(temp,updater.Package);
                     staged=true;appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · "+offered.tag_name+" verified and ready.";
-                    if(automatic && settings.UpdateMode==UpdatePreference.Download)tray.ShowBalloonTip(6000,"Update ready","Open Settings and choose Install and restart to approve installation.",ToolTipIcon.Info);
+                    if(automatic && settings.UpdateMode==UpdatePreference.Download)tray.ShowBalloonTip(6000,"Update ready","Open Updates and choose Install and restart to approve installation.",ToolTipIcon.Info);
                 }finally{if(File.Exists(temp))File.Delete(temp);if(File.Exists(binary))File.Delete(binary);}
             }catch(Exception ex){if(!IsDisposed)appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · "+(ex is OperationCanceledException?"Check or download timed out. Try again.":ex.GetBaseException().Message);}
             finally{updating=false;if(!IsDisposed)UpdateButtons();}

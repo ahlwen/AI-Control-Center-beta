@@ -1,4 +1,4 @@
-# AI Control Center v1.8.0 - Automatic Updates
+# AI Control Center v1.8.1 - Interface Refinements
 
 <img src="assets/branding/ai-control-center-original.png" alt="AI Control Center lantern and gear emblem" width="96" height="96">
 
@@ -22,7 +22,7 @@ A Windows x64 desktop dashboard for SillyTavern, Ollama, ComfyUI, and Tailscale.
 
 The service tabs show readiness, individual controls, and logs. The controller checks the listening port and process identity before stopping an externally launched AI server. Open SillyTavern or ComfyUI in Chrome application mode or the default browser. The Tailscale tab exposes connection controls and a copyable remote SillyTavern URL. Remote access requires the service and your network to already allow it.
 
-**Settings** includes startup and exit behavior, tray preferences, ports, service paths and timeouts. The maintenance section checks individual supported installations and asks for confirmation before applying an update. Availability depends on how each service was installed.
+**Settings** includes startup and exit behavior, tray preferences, ports, service paths and timeouts. The Updates tab checks individual supported installations and asks for confirmation before applying an update. Availability depends on how each service was installed.
 
 ## Upgrade from v1.5.2
 
@@ -100,4 +100,6 @@ On first use, v1.7 imports the four existing Start All selections into one Defau
 Extract the ZIP into a new folder. Exit the running Control Center through the tray (review its stop-on-exit preference first). From the extracted folder run `.\AIControlCenter.exe --preview` to use a separate .acc-preview test profile beside the executable. The normal single-instance lock also applies to preview runs. Keep services unmanaged during first-time setup and register a harmless local application for your first test. The preview profile isolates preferences. Starting or stopping a configured service still acts on the real machine.
 
 
-Settings includes AI Control Center updates. Manual checking is the default. Choose notification, automatic download, or opt-in installation on exit. ZIP hashes verify repository-published bytes. Independent publisher signature verification is not enabled. [Update preferences, recovery, security and release guide](docs/automatic-updates.md)
+The Updates tab includes AI Control Center and managed-service updates. Manual checking is the default. Choose notification, automatic download, or opt-in installation on exit. ZIP hashes verify repository-published bytes. Independent publisher signature verification is not enabled. [Update preferences, recovery, security and release guide](docs/automatic-updates.md)
+
+The dashboard groups the active preset with Start All and Stop All. Settings groups configuration by purpose and keeps Save Settings visible while scrolling. The Credits tab recognizes ahlwen (creator) and ChatGPT (code).

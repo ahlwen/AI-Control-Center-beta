@@ -15,8 +15,8 @@ class UpdateChecks
     static void Check(bool v,string label){if(!v)throw new Exception(label);Console.WriteLine("PASS "+label);passed++;}
     static void Reject(Action f,string label){try{f();}catch(Exception){Check(true,label);return;}throw new Exception("Accepted "+label);}
     static MemoryStream Bytes(string s){return new MemoryStream(Encoding.UTF8.GetBytes(s));}
-    static readonly Version Installed=new Version(1,8,0,0);
-    const string tag="v1.8.1", name="AI-Control-Center-v1.8.1-Windows-x64.zip";
+    static readonly Version Installed=new Version(1,8,1,0);
+    const string tag="v1.8.2", name="AI-Control-Center-v1.8.2-Windows-x64.zip";
     static string Asset(string file,string digest,int size){
         return "{\"name\":\""+file+"\",\"digest\":\"sha256:"+digest+"\",\"size\":"+size+",\"state\":\"uploaded\",\"browser_download_url\":\"https://github.com/"+ReleaseFeed.Repo+"/releases/download/"+tag+"/"+file+"\"}";
     }
@@ -113,8 +113,8 @@ class UpdateChecks
         string json="{\"tag_name\":\""+tag+"\",\"draft\":false,\"prerelease\":false,\"body\":\"fixture notes\",\"assets\":["+
             Asset(name,digest,payload.Length)+","+Asset(name+".sha256",digest,line.Length)+"]}";
         var release=Parse(json);
-        Check(release.Version==new Version(1,8,1,0) && release.body=="fixture notes","new stable release and notes");
-        Check(Parse(json.Replace(tag,"v1.8.0"))==null && Parse(json.Replace(tag,"v1.7.99"))==null,"equal and older releases skipped");
+        Check(release.Version==new Version(1,8,2,0) && release.body=="fixture notes","new stable release and notes");
+        Check(Parse(json.Replace(tag,"v1.8.1"))==null && Parse(json.Replace(tag,"v1.7.99"))==null,"equal and older releases skipped");
         Check(Parse(json.Replace(tag,"v1.10.0")).Version>Installed,"numeric minor version comparison");
         Check(Parse(json.Replace("\"draft\":false","\"draft\":true"))==null && Parse(json.Replace("\"prerelease\":false","\"prerelease\":true"))==null,"draft and prerelease ignored");
         Reject(()=>Parse(json.Replace("github.com/","example.invalid/")),"untrusted asset URL");
@@ -162,7 +162,7 @@ class UpdateChecks
         Check(old==ReleaseFeed.FileHash(install.Target),"interrupted swap recovered");
         install.Unpack(install.Package,release,candidate);
         install.Apply(release,candidate,()=>install.Boot(true,true));
-        Check(ReleaseFeed.FileHash(install.Target)==ReleaseFeed.FileHash(Path.Combine(newer,"AIControlCenter.exe")) && old==ReleaseFeed.FileHash(install.Backup),"actual Windows v1.8.0 to v1.8.1 swap and native startup acknowledgement");
+        Check(ReleaseFeed.FileHash(install.Target)==ReleaseFeed.FileHash(Path.Combine(newer,"AIControlCenter.exe")) && old==ReleaseFeed.FileHash(install.Backup),"actual Windows v1.8.1 to v1.8.2 swap and native startup acknowledgement");
         Check(install.Boot(true,false),"actual restarted Windows application confirmed readiness and stayed open");
         foreach(var instance in System.Diagnostics.Process.GetProcessesByName("AIControlCenter")){
             using(instance){try{if(String.Equals(instance.MainModule.FileName,install.Target,StringComparison.OrdinalIgnoreCase)){instance.Kill();instance.WaitForExit();}}catch(System.ComponentModel.Win32Exception){}}
