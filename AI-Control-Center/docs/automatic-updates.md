@@ -1,6 +1,6 @@
 # Automatic application updates
 
-Version 1.8 introduces self-update for portable Windows x64 installations. Install 1.8 manually when upgrading from 1.7. **Settings → AI Control Center updates** shows the installed version, available version, release notes, progress and installation controls. Managed-service maintenance remains a separate feature.
+Version 1.8 introduces self-update for portable Windows x64 installations. Install 1.8 manually when upgrading from 1.7. **Settings â†’ AI Control Center updates** shows the installed version, available version, release notes, progress and installation controls. Managed-service maintenance remains a separate feature.
 
 | Preference | Behavior |
 | --- | --- |
@@ -19,7 +19,21 @@ The helper atomically replaces only `AIControlCenter.exe`, retaining the previou
 
 An update-specific exit skips Stop on Exit and Tailscale disconnect. The restarted controller skips automatic service starts. Existing services continue independently. Process handles and session-only launch guards are in memory. Monitorable external services can be rediscovered. Check launch-only applications before starting them again after a restart.
 
-The new process must create its real main form, initialize service monitoring, and signal readiness within 60 seconds. The helper restores the previous executable if startup fails. A pending transaction journal enables recovery at next launch after interruption. If file ownership, locks, journal contents or hashes prevent verified recovery, the program reports that condition and preserves the evidence. Close both processes and restore a trusted manual ZIP if needed. Leave the settings and workflows XML files in place. Keep `.acc-update` private and exclude it from distributions and shared backups.
+The new process must create its real main form, initialize service monitoring, and signal readiness within 60 seconds. The helper restores the previous executable if startup fails.
+
+### Recovering an interrupted update
+
+The helper flushes a journal with both executable hashes, copies and verifies the previous executable in `.acc-update/previous.exe`, and only then replaces the application. Recovery accepts an absent target or the exact recorded replacement. If the installed file already matches the original hash, it can finish without a backup. Otherwise it copies the backup, verifies the copy against the journal, restores it beside the existing runtime configuration and checks the installed bytes before removing the journal. The backup survives recovery.
+
+If the controller is present, launch it to resume recovery. If the executable is missing, close all controller instances and run the following from PowerShell in the installation folder:
+
+```powershell
+& '.\.acc-update\UpdateWorker.exe' --recover-only
+```
+
+The standalone helper uses the installation containing its own staging directory, takes the install lock and performs recovery offline. It leaves the controller closed. Launch the restored executable normally. If interrupted, run the same command again.
+
+If recovery reports a lock, close the process using the file and retry. For a missing helper, invalid journal, mismatched backup or unknown installed file, keep the entire installation and staging folder intact. Copy them to a private backup location. Obtain the previous working version from the official release, verify its ZIP checksum and extract it to a fresh private folder. Launch the verified executable there using the same profile mode. For a preview, copy the preserved `.acc-preview` folder before launching with `--preview`. Keep all settings and workflow XML files. Never launch an unverified backup or remove the journal to force a rollback.
 
 ## Trust and signing
 

@@ -36,6 +36,69 @@ class UpdateChecks
             if(extra!=null)zip.CreateEntry(extra);
         }
     }
+    static void RecoveryStates(UpdateInstall install,string candidate){
+        byte[] original=File.ReadAllBytes(install.Target);
+        string old=ReleaseFeed.FileHash(install.Target),next=ReleaseFeed.FileHash(candidate);
+        string record=old+"\n"+next+"\n";
+        File.WriteAllText(install.Journal,record);
+        install.Recover();
+        Check(!File.Exists(install.Journal) && original.SequenceEqual(File.ReadAllBytes(install.Target)),"interruption before backup");
+        File.WriteAllBytes(install.Backup,original);
+        File.WriteAllText(install.Journal,record);
+        install.Recover();
+        Check(old==ReleaseFeed.FileHash(install.Backup),"interruption after backup before swap");
+        File.Delete(install.Target);File.Delete(install.Backup);
+        File.WriteAllText(install.Journal,record);
+        Reject(install.Recover,"absent target and missing backup");
+        File.WriteAllText(install.Backup,"incomplete");
+        Reject(install.Recover,"absent target and truncated backup");
+        File.Copy(candidate,install.Backup,true);
+        Reject(install.Recover,"intact backup from wrong version");
+        Check(File.ReadAllText(install.Journal)==record && !File.Exists(install.Target) && next==ReleaseFeed.FileHash(install.Backup),"failed recovery retains all evidence");
+        File.WriteAllBytes(install.Backup,original);
+        File.WriteAllText(install.Journal,"truncated");
+        Reject(install.Recover,"invalid journal with valid backup");
+        File.WriteAllText(install.Journal,record);
+        File.WriteAllText(install.Target,"unknown");
+        Reject(install.Recover,"unknown installed file preserved");
+        File.Delete(install.Target);
+        install.Recover();install.Recover();
+        Check(original.SequenceEqual(File.ReadAllBytes(install.Target)) && original.SequenceEqual(File.ReadAllBytes(install.Backup)) && !File.Exists(install.Journal),"missing executable recovered exactly and repeat succeeds");
+        File.Copy(candidate,install.Target,true);File.WriteAllText(install.Journal,record);
+        using(var locked=new FileStream(install.Target,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            Reject(install.Recover,"interrupted rollback with locked replacement");
+        }
+        Check(File.Exists(install.Journal) && ReleaseFeed.FileHash(install.Backup)==old,"rollback failure keeps verified backup and journal");
+        using(var held=new FileStream(install.Journal,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            Reject(install.Recover,"real file lock interrupts recovery after restoring bytes");
+            Check(old==ReleaseFeed.FileHash(install.Target) && old==ReleaseFeed.FileHash(install.Backup),"interrupted recovery retains both known-good copies");
+        }
+        install.Recover();
+        // Recreate the state after restoring the executable but before retiring the journal.
+        File.WriteAllText(install.Journal,record);install.Recover();
+        Check(original.SequenceEqual(File.ReadAllBytes(install.Target)) && ReleaseFeed.FileHash(install.Backup)==old,"recovery after restore and before journal cleanup");
+    }
+    static void Standalone(string folder,string candidate,string original){
+        var acl=new System.Security.AccessControl.DirectorySecurity();
+        acl.SetAccessRuleProtection(true,false);
+        using(var identity=System.Security.Principal.WindowsIdentity.GetCurrent()){
+            acl.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(identity.User,
+                System.Security.AccessControl.FileSystemRights.FullControl,
+                System.Security.AccessControl.InheritanceFlags.ContainerInherit|System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+                System.Security.AccessControl.PropagationFlags.None,System.Security.AccessControl.AccessControlType.Allow));
+        }
+        Directory.CreateDirectory(folder,acl);
+        var rescue=new UpdateInstall(folder);Directory.CreateDirectory(rescue.Stage);
+        File.Copy(original,rescue.Worker);File.Copy(original,rescue.Backup);
+        File.WriteAllText(rescue.Journal,ReleaseFeed.FileHash(original)+"\n"+ReleaseFeed.FileHash(candidate)+"\n");
+        for(int attempt=0;attempt<2;attempt++){
+            using(var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(rescue.Worker,"--recover-only"){UseShellExecute=false})){
+                if(!process.WaitForExit(12000)){process.Kill();throw new Exception("Standalone helper did not exit in private fixture "+folder);}
+                Check(process.ExitCode==0,"standalone worker exit on attempt "+(attempt+1));
+            }
+        }
+        Check(File.ReadAllBytes(rescue.Target).SequenceEqual(File.ReadAllBytes(original)) && File.ReadAllBytes(rescue.Backup).SequenceEqual(File.ReadAllBytes(original)) && !File.Exists(rescue.Journal),"independent native worker restored exact executable without primary EXE or runtime config");
+    }
     static void Run(string root,string newer){
         Check(new AppSettings().UpdateMode==UpdatePreference.Manual,"new and legacy profiles default to manual");
         Check(Enum.GetValues(typeof(UpdatePreference)).Cast<UpdatePreference>().All(m=>MainForm.InstallAtExit(m,true)==(m==UpdatePreference.InstallOnExit) && !MainForm.InstallAtExit(m,false)),"only explicit opt-in installs a complete package on exit");
@@ -80,6 +143,8 @@ class UpdateChecks
         string candidate=Path.Combine(dir,"candidate.exe");install.Unpack(install.Package,release,candidate);
         Check(ReleaseFeed.FileHash(candidate)==ReleaseFeed.FileHash(Path.Combine(newer,"AIControlCenter.exe")),"verified complete download and exact extracted executable");
         var old=ReleaseFeed.FileHash(install.Target);
+        RecoveryStates(install,candidate);
+        Standalone(Path.Combine(dir,"private"),candidate,install.Target);
         using(var locked=new FileStream(install.Target,FileMode.Open,FileAccess.Read,FileShare.Read)){
             Reject(()=>install.Apply(release,candidate,()=>true),"Windows locked executable");
         }

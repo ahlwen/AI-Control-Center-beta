@@ -250,7 +250,7 @@ namespace AIControlCenter
         [STAThread] static int Main(string[] args)
         {
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-            if(args.Length>0 && (args[0]=="--install" || args[0]=="--recover"))return UpdateInstall.WorkerMain(args);
+            if(args.Length>0 && (args[0]=="--install" || args[0]=="--recover" || args[0]=="--recover-only"))return UpdateInstall.WorkerMain(args);
             bool preview=Array.IndexOf(args,"--preview")>=0;
             string config=preview?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,".acc-preview","settings.xml"):null;
             bool first;
@@ -260,7 +260,7 @@ namespace AIControlCenter
                     bool probe=args.Length>=2 && args[0]=="--update-probe";
                     bool handshake=probe || (args.Length>=2 && args[0]=="--update-start");
                     var install=new UpdateInstall(AppDomain.CurrentDomain.BaseDirectory);
-                    if(File.Exists(install.Journal) && !handshake){install.Prepare();install.Begin(preview,true,false);return 0;}
+                    if(File.Exists(install.Journal) && !handshake){install.Prepare(true);install.Begin(preview,true,false);return 0;}
                     using(var form=new MainForm(config)){
                         form.UpdateRestart=handshake || Array.IndexOf(args,"--update-resume")>=0;
                         if(handshake){

@@ -86,3 +86,11 @@ On first use, v1.7 imports the four existing Start All selections into one Defau
 Extract the ZIP into a new folder. Exit the running Control Center through the tray (review its stop-on-exit preference first). From the extracted folder run `.\AIControlCenter.exe --preview` to use a separate .acc-preview test profile beside the executable. The normal single-instance lock also applies to preview runs. Keep services unmanaged during first-time setup and register a harmless local application for your first test. The preview profile isolates preferences. Starting or stopping a configured service still acts on the real machine.
 
 Settings includes AI Control Center updates. Manual checking is the default. Choose notification, automatic download, or opt-in installation on exit. ZIP hashes verify repository-published bytes. Independent publisher signature verification is not enabled. A verified update replaces the executable and retains a backup in .acc-update. Extract the complete manual ZIP if your installation is elevated, shared, protected or requires a runtime configuration change.
+
+Interrupted update recovery
+If AIControlCenter.exe is missing, close the controller and run
+.\.acc-update\UpdateWorker.exe --recover-only from this installation folder.
+The helper checks the previous executable against the journal before restoring
+it. Keep .acc-update intact if recovery fails. Back up the folder, verify the
+previous official release ZIP, and extract it to a fresh private directory.
+Keep your settings and workflows. For preview profiles, preserve .acc-preview.
