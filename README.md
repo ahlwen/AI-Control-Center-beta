@@ -12,6 +12,10 @@ AI Control Center simplifies the process of running multiple local AI services b
 
 Originally developed as a personal utility to eliminate the inconvenience of manually launching and managing multiple AI services, it is now available to the community as a free, open-source application.
 
+## Automatic Updates in v1.8.0
+
+The development build adds stable-release notifications and verified portable updates. See the [update and recovery guide](AI-Control-Center/docs/automatic-updates.md).
+
 ## Workflow Management in v1.7.0
 
 Organize your built-in services and local Windows applications into named startup presets. See the [workflow and registration guide](AI-Control-Center/README.md#startup-presets-and-custom-applications) for migration, monitoring modes and preview testing.

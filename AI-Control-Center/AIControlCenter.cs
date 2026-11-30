@@ -14,9 +14,9 @@ using System.Windows.Forms;
 using System.Xml.Serialization;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Integration")]
-[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.7.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.8.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.8.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.8.0.0")]
 namespace AIControlCenter
 {
     internal static class Branding
@@ -95,9 +95,12 @@ namespace AIControlCenter
             refreshTimer.Interval=2500;
             refreshTimer.Tick+=async delegate { await Tick(); };
             Shown+=async delegate {
+                if(fresh && UpdateRestart){allowClose=true;Close();return;}
                 if(fresh && !Configure(true,false)){allowClose=true;Close();return;}
-                await Run(async delegate { await RefreshStates(); await StartGroup(true); });
+                await Run(async delegate { await RefreshStates(); if(!UpdateRestart)await StartGroup(true); });
+                if(initialized && ConfirmStartup!=null)ConfirmStartup();
                 refreshTimer.Start();
+                if(!UpdateRestart && settings.UpdateMode!=UpdatePreference.Manual)await UpdateAction(false,true);
             };
             Resize+=delegate { if(settings.MinimizeToTray && WindowState==FormWindowState.Minimized) Hide(); };
             FormClosing += OnClosing;
@@ -119,11 +122,12 @@ namespace AIControlCenter
             }
             return new AppSettings();
         }
-        void SaveSettings()
+        void SaveSettings(){WriteSettings(settings);}
+        void WriteSettings(AppSettings snapshot)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(settingsPath));
             string temp=settingsPath+"."+Guid.NewGuid().ToString("N")+".tmp";
-            try { using (FileStream f=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) new XmlSerializer(typeof(AppSettings)).Serialize(f,settings);
+            try { using (FileStream f=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)) new XmlSerializer(typeof(AppSettings)).Serialize(f,snapshot);
                 if(File.Exists(settingsPath))File.Replace(temp,settingsPath,null);else File.Move(temp,settingsPath);
             } finally {if(File.Exists(temp))File.Delete(temp);}
         }
@@ -177,7 +181,7 @@ namespace AIControlCenter
             scan.Click+=async delegate{await Run(async delegate{Configure(false,true);await RefreshStates();});};
             configure.Click+=async delegate{await Run(async delegate{Configure(false,false);await RefreshStates();});};
             grid.RowCount=1;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,48));grid.Controls.Add(scan,0,0);grid.Controls.Add(configure,1,0);
-            AddAppearance(grid);
+            AddAppearance(grid);AddUpdates(grid);
             AddTextSetting(grid,"Ollama keep-alive",()=>settings.OllamaKeepAlive,v=>settings.OllamaKeepAlive=v);
             AddTextSetting(grid,"Startup timeout (seconds)",()=>settings.StartupTimeoutSeconds.ToString(),v=>settings.StartupTimeoutSeconds=ParseRange(v,120,5,900));
             AddTextSetting(grid,"Shutdown timeout (seconds)",()=>settings.ShutdownTimeoutSeconds.ToString(),v=>settings.ShutdownTimeoutSeconds=ParseRange(v,20,2,300));
@@ -242,5 +246,35 @@ namespace AIControlCenter
         void OpenUrl(string url) { try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception ex){MessageBox.Show("Could not open browser: "+ex.Message,"AI Control Center",MessageBoxButtons.OK,MessageBoxIcon.Error);} }
     }
     static class Program
-    { [STAThread] static void Main(string[] args){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);bool first; using(var gate=new Mutex(true,@"Local\AIControlCenter-v1.1",out first)) { if(first) {try {string preview=Array.IndexOf(args,"--preview")>=0 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AIControlCenter-Preview-1.7","settings.xml") : null;Application.Run(new MainForm(preview));}catch(InvalidDataException ex){MessageBox.Show(ex.Message,"AI Control Center settings");}} else MessageBox.Show("AI Control Center is already running."); }} }
+    {
+        [STAThread] static int Main(string[] args)
+        {
+            Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+            if(args.Length>0 && (args[0]=="--install" || args[0]=="--recover"))return UpdateInstall.WorkerMain(args);
+            bool preview=Array.IndexOf(args,"--preview")>=0;
+            string config=preview?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,".acc-preview","settings.xml"):null;
+            bool first;
+            using(var gate=new Mutex(true,@"Local\AIControlCenter-v1.1",out first)){
+                if(!first){if(args.Length==0 || args[0]=="--preview")MessageBox.Show("AI Control Center is already running.");return 1;}
+                try{
+                    bool probe=args.Length>=2 && args[0]=="--update-probe";
+                    bool handshake=probe || (args.Length>=2 && args[0]=="--update-start");
+                    var install=new UpdateInstall(AppDomain.CurrentDomain.BaseDirectory);
+                    if(File.Exists(install.Journal) && !handshake){install.Prepare();install.Begin(preview,true,false);return 0;}
+                    using(var form=new MainForm(config)){
+                        form.UpdateRestart=handshake || Array.IndexOf(args,"--update-resume")>=0;
+                        if(handshake){
+                            Guid id;if(!Guid.TryParseExact(args[1],"N",out id))return 1;
+                            using(var ready=EventWaitHandle.OpenExisting(UpdateInstall.Signal(id.ToString("N")))){
+                                form.ConfirmStartup=delegate{ready.Set();if(probe)form.FinishUpdateProbe();};
+                                if(probe){form.ShowInTaskbar=false;form.Opacity=0;}
+                                Application.Run(form);
+                            }
+                        }else Application.Run(form);
+                    }
+                    return 0;
+                }catch(Exception ex){if(args.Length==0 || args[0]=="--preview")MessageBox.Show(ex.GetBaseException().Message,"AI Control Center");return 1;}
+            }
+        }
+    }
 }

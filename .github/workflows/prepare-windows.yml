@@ -1,0 +1,34 @@
+name: Prepare Windows release assets
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version tag, for example v1.8.0
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test Windows application and updater
+        shell: powershell
+        working-directory: AI-Control-Center
+        run: |
+          ./tests/Run-Windows.ps1
+          ./tests/Run-Updates.ps1
+      - name: Build and package
+        shell: powershell
+        env:
+          REQUESTED_TAG: ${{ inputs.version }}
+        run: ./AI-Control-Center/Prepare-Release.ps1 -Tag $env:REQUESTED_TAG -Destination artifacts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-x64-release
+          path: artifacts/*
+          if-no-files-found: error
