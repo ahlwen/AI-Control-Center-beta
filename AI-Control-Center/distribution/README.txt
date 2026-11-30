@@ -1,4 +1,4 @@
-AI Control Center v1.5.1 for Windows x64
+AI Control Center v1.5.2 for Windows x64
 
 Extract all files to a folder of your choice, then run AIControlCenter.exe.
 Windows 11 x64 supplies the .NET Framework runtime. No build tools are needed.

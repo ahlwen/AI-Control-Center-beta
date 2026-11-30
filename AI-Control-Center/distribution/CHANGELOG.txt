@@ -1,3 +1,7 @@
+v1.5.2 - Branding update
+
+A distinctive fantasy-inspired lantern and gear now identify AI Control Center in Explorer, the taskbar, the tray, and setup windows. The icon is embedded in the executable.
+
 v1.5.1 — Security and reliability update
 
 - Resolve monitoring and maintenance helpers by installed location. Verify local program paths, script resolution, Node identity, and executable types.

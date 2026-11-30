@@ -4,6 +4,8 @@ AI Control Center was developed using ChatGPT with my guidance, feedback, and ha
 
 # AI Control Center
 
+<img src="AI-Control-Center/assets/branding/ai-control-center-original.png" alt="AI Control Center lantern and gear emblem" width="96" height="96">
+
 **A lightweight Windows dashboard for managing your local AI environment.**
 
 AI Control Center simplifies the process of running multiple local AI services by bringing them together into a single, easy-to-use application.
@@ -14,7 +16,7 @@ Originally developed as a personal utility to eliminate the inconvenience of man
 
 [Download AI Control Center — Windows x64](https://github.com/ahlwen/AI-Control-Center-beta/releases)
 
-**Release candidate:** v1.5.1 — security and reliability update
+**Release candidate:** v1.5.2 — fantasy-inspired application branding
 
 ## Supported Services
 
