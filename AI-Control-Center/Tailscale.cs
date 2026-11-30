@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -41,11 +41,11 @@ namespace AIControlCenter
     }
     public partial class MainForm
     {
-        readonly Button vpnStart=new Button(), vpnStop=new Button();
+        readonly Button vpnStart=new ArcaneButton(), vpnStop=new ArcaneButton();
         Button copyRemote;
-        readonly Label vpnIndicator=new Label{AutoSize=true,Font=new Font("Segoe UI Semibold",13F)};
+        readonly Label vpnIndicator=new ArcaneStatusIndicator{AutoSize=true,Font=new Font("Segoe UI Semibold",13F)};
         readonly Label vpnDetail=new Label{Dock=DockStyle.Fill,AutoEllipsis=true};
-        readonly TextBox vpnLog=new TextBox{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
+        readonly TextBox vpnLog=new ArcaneLogView{Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,
             BackColor=Color.FromArgb(14,17,22),ForeColor=Color.Gainsboro,Font=new Font("Consolas",9F)};
         VpnStatus vpn=new VpnStatus();
         string lastVpnLine="";
@@ -101,8 +101,8 @@ namespace AIControlCenter
         }
         void VpnDisplay(string state,string detail)
         {
-            vpnIndicator.Text="● "+state;
-            vpnIndicator.ForeColor=state=="Online"?Color.LightGreen:state=="Offline"?Color.Silver:state=="Error"?Color.Salmon:Color.Khaki;
+            vpnIndicator.Text=state;
+            vpnIndicator.ForeColor=ArcaneTheme.Status(state);
             vpnDetail.Text="Desktop: "+trayState+"   |   Service: "+serviceState+"   |   "+detail;
             string line=state=="Online"?"Online | VPN connected.":state+" | "+detail;
             if(line!=lastVpnLine){VpnLine(line);lastVpnLine=line;}
@@ -197,11 +197,11 @@ namespace AIControlCenter
                 bool start=button==vpnStart;
                 button.Text=start?"Connect":"Disconnect";button.Width=110;button.Height=38;
                 button.FlatStyle=FlatStyle.Flat;button.ForeColor=Color.White;
-                button.BackColor=start?Color.FromArgb(36,129,91):Color.FromArgb(145,61,66);
+                ((ArcaneButton)button).SetRole(start?ButtonRole.Success:ButtonRole.Danger);
                 button.Click+=async delegate { await Run(async delegate {await ChangeVpn(start);}); };
                 row.Controls.Add(button);
             }
-            launchVpn=MakeButton("Launch Tailscale",Color.FromArgb(53,75,112),145);
+            launchVpn=MakeButton("Launch Tailscale",ButtonRole.Secondary,145);
             launchVpn.Click+=async delegate { await Run(async delegate {
                 try {await LaunchTray();await RefreshVpn();}
                 catch(Exception ex){VpnDisplay("Error","Launch failed. "+ex.GetBaseException().Message);}
@@ -209,9 +209,9 @@ namespace AIControlCenter
             row.Controls.Add(launchVpn);
             layout.Controls.Add(row,0,0);layout.Controls.Add(vpnDetail,0,1);
             var actions=new FlowLayoutPanel{Dock=DockStyle.Fill};
-            copyRemote=MakeButton("Copy remote SillyTavern URL",Color.FromArgb(53,75,112),215);
+            copyRemote=MakeButton("Copy remote SillyTavern URL",ButtonRole.Secondary,215);
             copyRemote.Click+=async delegate { await Run(async delegate {await RefreshVpn(); try{Clipboard.SetText(RemoteUrl());VpnLine("Remote SillyTavern URL copied.");}catch(Exception ex){VpnLine(ex.Message);}}); };
-            var admin=MakeButton("Open admin console",Color.FromArgb(53,75,112),165);
+            var admin=MakeButton("Open admin console",ButtonRole.Secondary,165);
             admin.Click+=delegate {OpenUrl("https://login.tailscale.com/admin/machines");};
             actions.Controls.Add(copyRemote);actions.Controls.Add(admin);layout.Controls.Add(actions,0,2);
             layout.Controls.Add(vpnLog,0,3);VpnDisplay("Checking","Looking for Tailscale.");

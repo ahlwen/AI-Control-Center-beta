@@ -9,10 +9,13 @@ New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $icon = Join-Path $projectRoot 'assets\branding\ai-control-center.ico'
 $compilerArgs = @(
     ('/win32icon:' + $icon), ('/resource:' + $icon + ',AIControlCenter.ico'),
+    ('/resource:' + (Join-Path $projectRoot 'assets\branding\arcane-workshop.jpg') + ',ArcaneWorkshop.jpg'),
+    ('/win32manifest:' + (Join-Path $projectRoot 'app.manifest')),
     '/nologo', '/target:winexe', '/platform:x64', '/optimize+',
     ('/out:' + (Join-Path $outDir 'AIControlCenter.exe')),
     '/reference:System.Runtime.Serialization.dll', '/reference:System.ServiceProcess.dll', '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll',
     '/reference:System.Windows.Forms.dll', '/reference:System.Management.dll', '/reference:System.Net.Http.dll',
+    (Join-Path $projectRoot 'ArcaneTheme.cs'), (Join-Path $projectRoot 'Workshop.cs'),
     (Join-Path $projectRoot 'Safety.cs'), (Join-Path $projectRoot 'WindowsForChrome.cs'), (Join-Path $projectRoot 'Tailscale.cs'), (Join-Path $projectRoot 'Dashboard.cs'), (Join-Path $projectRoot 'VpnDesktop.cs'), (Join-Path $projectRoot 'Installations.cs'), (Join-Path $projectRoot 'Setup.cs'), (Join-Path $projectRoot 'Desktop.cs'), (Join-Path $projectRoot 'Maintenance.cs'), (Join-Path $projectRoot 'Identity.cs'), (Join-Path $projectRoot 'Lifecycle.cs'), (Join-Path $projectRoot 'AIControlCenter.cs')
 )
 & $compiler $compilerArgs

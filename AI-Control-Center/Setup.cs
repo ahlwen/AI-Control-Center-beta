@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -13,10 +13,10 @@ namespace AIControlCenter
     {
         static readonly string[] keys={"tavern","ollama","comfy","tailscale"};
         static readonly string[] names={"SillyTavern","Ollama","ComfyUI","Tailscale"};
-        readonly TabControl pages=new TabControl{Dock=DockStyle.Fill};
+        readonly TabControl pages=new ArcaneTabControl{Dock=DockStyle.Fill};
         readonly Label feedback=new Label{Dock=DockStyle.Fill,AutoEllipsis=true};
         readonly FlowLayoutPanel tools=new FlowLayoutPanel{Dock=DockStyle.Fill};
-        readonly Button save=new Button(), cancelScan=new Button();
+        readonly Button save=new ArcaneButton(), cancelScan=new ArcaneButton();
         readonly Dictionary<string,Dictionary<string,Control>> fields=new Dictionary<string,Dictionary<string,Control>>();
         readonly AppSettings draft;
         CancellationTokenSource cancel;
@@ -27,7 +27,7 @@ namespace AIControlCenter
             draft=current.Copy();
             Text=fresh?"AI Control Center • First-time setup":"Service installations";
             BackColor=Color.FromArgb(25,29,36);ForeColor=Color.Gainsboro;Font=new Font("Segoe UI",9);
-            StartPosition=FormStartPosition.CenterParent;MinimumSize=new Size(730,525);Size=new Size(850,600);
+            AutoScaleMode=AutoScaleMode.Font;StartPosition=FormStartPosition.CenterParent;MinimumSize=new Size(730,525);Size=new Size(850,600);
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(14)};
             foreach(int height in new[]{35,43})layout.RowStyles.Add(new RowStyle(SizeType.Absolute,height));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,36));layout.RowStyles.Add(new RowStyle(SizeType.Absolute,40));Controls.Add(layout);
@@ -41,10 +41,12 @@ namespace AIControlCenter
             Style(save,fresh?"Finish setup":"Save configuration");save.Click+=delegate{if(Collect())DialogResult=DialogResult.OK;};
             footer.Controls.Add(save);var back=ButtonOf("Cancel");back.Click+=delegate{if(cancel!=null)cancel.Cancel();else DialogResult=DialogResult.Cancel;};footer.Controls.Add(back);
             layout.Controls.Add(footer,0,4);
+            ((ArcaneButton)save).SetRole(ButtonRole.Primary);
+            ArcaneTheme.Apply(this);
             FormClosing+=delegate(object sender,FormClosingEventArgs e){if(cancel!=null){cancel.Cancel();e.Cancel=true;}};
         }
-        static Button ButtonOf(string text){var b=new Button();Style(b,text);return b;}
-        static void Style(Button b,string text){b.Text=text;b.AutoSize=true;b.Height=31;b.FlatStyle=FlatStyle.Flat;b.ForeColor=Color.White;b.BackColor=Color.FromArgb(53,75,112);}
+        static Button ButtonOf(string text){var b=new ArcaneButton();Style(b,text);return b;}
+        static void Style(Button b,string text){b.Text=text;b.AutoSize=true;b.Height=31;b.FlatStyle=FlatStyle.Flat;b.ForeColor=Color.White;((ArcaneButton)b).SetRole(ButtonRole.Secondary);}
         void BuildPage(string key,string name,bool fresh){
             var page=new TabPage(name){BackColor=BackColor,ForeColor=ForeColor,AutoScroll=true};pages.TabPages.Add(page);
             var grid=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=3,Padding=new Padding(12)};
@@ -55,7 +57,7 @@ namespace AIControlCenter
             check("include","Include in Start All",key=="tavern"?draft.IncludeTavern:key=="ollama"?draft.IncludeOllama:key=="comfy"?draft.IncludeComfy:draft.IncludeTailscale);
             Action<string,string,string,int> field=(id,label,value,kind)=>{
                 int row=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));grid.Controls.Add(new Label{Text=label,AutoSize=true,Anchor=AnchorStyles.Left},0,row);
-                var t=new TextBox{Text=value??"",Dock=DockStyle.Fill,BackColor=Color.FromArgb(17,20,25),ForeColor=Color.White};f[id]=t;grid.Controls.Add(t,1,row);
+                var t=new ArcaneTextBox{Text=value??"",Dock=DockStyle.Fill,BackColor=Color.FromArgb(17,20,25),ForeColor=Color.White};f[id]=t;grid.Controls.Add(t,1,row);
                 if(kind==0)return;var browse=ButtonOf("Browse…");grid.Controls.Add(browse,2,row);
                 browse.Click+=delegate{if(kind==1){using(var d=new FolderBrowserDialog()){if(Directory.Exists(t.Text))d.SelectedPath=t.Text;if(d.ShowDialog(this)==DialogResult.OK)t.Text=d.SelectedPath;}}
                 else using(var d=new OpenFileDialog()){d.Filter=key=="tavern"?"Startup scripts|*.bat;*.cmd":"Executables|*.exe";if(d.ShowDialog(this)==DialogResult.OK)t.Text=d.FileName;}};
@@ -112,11 +114,12 @@ namespace AIControlCenter
                     var grid=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=6,Padding=new Padding(12)};grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,115));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));dialog.Controls.Add(grid);
                     var choices=new List<ComboBox>();
                     for(int i=0;i<keys.Length;i++){
-                        var box=new ComboBox{Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,DropDownWidth=750};
+                        var box=new ArcaneComboBox{Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,DropDownWidth=750};
                         box.Items.Add("Keep current configuration");foreach(var hit in result.Where(c=>c.Key==keys[i]))box.Items.Add(hit);
                         box.SelectedIndex=0;grid.Controls.Add(new Label{Text=names[i],AutoSize=true},0,i);grid.Controls.Add(box,1,i);choices.Add(box);
                     }
                     var apply=ButtonOf("Use selected paths");apply.DialogResult=DialogResult.OK;grid.Controls.Add(apply,1,4);
+                    ArcaneTheme.Apply(dialog);
                     if(dialog.ShowDialog(this)==DialogResult.OK)foreach(var box in choices){var c=box.SelectedItem as Installation;if(c!=null)ApplyCandidate(c);}
                 }
             }catch(OperationCanceledException){feedback.Text="Scan cancelled.";}

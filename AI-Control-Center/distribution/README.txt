@@ -1,8 +1,6 @@
-AI Control Center v1.5.2 for Windows x64
+AI Control Center v1.6.0 — Arcane Workshop
 
-Extract all files to a folder of your choice, then run AIControlCenter.exe.
-Windows 11 x64 supplies the .NET Framework runtime. No build tools are needed.
-Install any AI services you want to use separately.
+Exit the previous version through its tray menu and extract the Windows x64 ZIP. Keep AIControlCenter.exe and AIControlCenter.exe.config together. Existing production preferences load from %LOCALAPPDATA%\AIControlCenter\settings.xml. Appearance defaults to enabled at 35% intensity.
 
 First launch
 Choose Scan for Installations or enter paths with Browse. Review each service's
@@ -32,14 +30,6 @@ interrupts remote access. The Tailscale tab shows VPN state and the remote URL.
 Settings includes independent startup and exit options and individual update
 controls. Maintenance support depends on the installation method. Review
 the available update and confirmation before applying changes.
-
-Upgrading or moving
-Exit the running Control Center through the tray menu, taking your configured
-shutdown-on-exit options into account. Copy the extracted executable and its
-.config file together into your chosen folder. On the same Windows account,
-existing preferences are loaded from %LOCALAPPDATA%\AIControlCenter\settings.xml.
-On another PC or account, use setup to select that computer's installations.
-
 
 Security and compatibility in v1.5.1
 

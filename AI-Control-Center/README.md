@@ -1,14 +1,14 @@
-# AI Control Center
+# AI Control Center v1.6.0 — Arcane Workshop
 
 <img src="assets/branding/ai-control-center-original.png" alt="AI Control Center lantern and gear emblem" width="96" height="96">
 
 A Windows x64 desktop dashboard for SillyTavern, Ollama, ComfyUI, and Tailscale. Start the services you need for a session, see when their endpoints are ready, and open their interfaces from one window.
 
-![AI Control Center v1.5 dashboard showing Start All selections and an unconfigured Ollama service](docs/screenshots/dashboard.png)
+![Arcane Workshop dashboard](docs/screenshots/dashboard.png)
 
 ## Install on Windows 11 x64
 
-1. Open the **Releases** section of this repository. Under the v1.5.2 release assets, download **AI-Control-Center-v1.5.2-Public-Windows-x64.zip**.
+1. Locate the Windows x64 distribution ZIP in your [v1.6.0 release](https://github.com/ahlwen/AI-Control-Center-beta/releases/tag/v1.6.0).
 2. Right-click the ZIP, choose **Extract All**, and open the extracted folder. Keep the executable and its adjacent configuration file together.
 3. Run **AIControlCenter.exe**. The app uses the Windows .NET Framework 4.8 runtime and runs under your Windows account. Install separately whichever managed services you intend to use.
 4. In first-time setup, choose **Scan for Installations**. For a portable or unusual location, choose **Scan drive / folder** and select its parent folder. Review the candidates, or use **Browse** to supply paths manually.
@@ -24,9 +24,9 @@ The service tabs show readiness, individual controls, and logs. The controller c
 
 **Settings** includes startup and exit behavior, tray preferences, ports, service paths and timeouts. The maintenance section checks individual supported installations and asks for confirmation before applying an update. Availability depends on how each service was installed.
 
-## Upgrade from an earlier version
+## Upgrade from v1.5.2
 
-Exit the previous version through its tray menu. Configured shutdown-on-exit actions apply. Extract the new release and replace the executable and adjacent configuration file. On the same Windows account your preferences carry over from `%LOCALAPPDATA%\AIControlCenter\settings.xml`. Moving the application folder does not move your settings.
+Exit the previous version through its tray menu and extract the Windows x64 ZIP. Keep AIControlCenter.exe and AIControlCenter.exe.config together. Existing production preferences load from %LOCALAPPDATA%\AIControlCenter\settings.xml. Appearance defaults to enabled at 35% intensity.
 
 ## Build, test, and package
 
@@ -35,7 +35,7 @@ Use 64-bit Windows PowerShell from the repository root. The build script uses th
 ```powershell
 .\Build-Windows.ps1
 .\tests\Run-Windows.ps1
-.\Package-Public.ps1 -Destination ..\AI-Control-Center-v1.5.2-Public-Windows-x64.zip
+.\Package-Public.ps1 -Destination ..\ArcaneWorkshop-Windows-x64.zip
 ```
 
 Choose a new destination for the ZIP. The packaging script includes the executable, runtime configuration, end-user README, changelog, and license. The Windows fixture suite covers discovery, setup, service controls, frontend launching, Tailscale, and maintenance. Live VPN changes, real third-party upgrades, and hardware readings require integration testing with those installations.

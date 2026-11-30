@@ -99,7 +99,27 @@ partial class Integration
               "main window and notification area use the embedded application icon");
         using(var setup = new Setup((AppSettings)Field("settings"), false))
             Check(Object.ReferenceEquals(setup.Icon, form.Icon), "setup uses the application icon");
-        Check(form.Text.EndsWith("v1.5.2") && ((AppSettings)Field("settings")).OllamaKeepAlive=="7m","existing settings loaded into v1.5.2 form");
+        var appearance=(AppSettings)Field("settings");
+        Check(appearance.ShowArtwork && appearance.ArtworkIntensity==35,"legacy settings receive workshop defaults");
+        var artworkToggle=(CheckBox)form.Controls.Find("ShowArtwork",true)[0];
+        var level=(NumericUpDown)form.Controls.Find("ArtworkIntensity",true)[0];
+        var reset=(Button)form.Controls.Find("RestoreAppearance",true)[0];
+        level.Value=70;artworkToggle.Checked=false;
+        Check(!appearance.ShowArtwork && appearance.ArtworkIntensity==70 && !level.Enabled,"appearance editors update the model");
+        typeof(MainForm).GetMethod("SaveSettings",Hidden).Invoke(form,null);
+        var savedAppearance=(AppSettings)typeof(MainForm).GetMethod("LoadSettings",Hidden).Invoke(form,null);
+        Check(!savedAppearance.ShowArtwork && savedAppearance.ArtworkIntensity==70,"custom appearance round trips through settings.xml");
+        typeof(Button).GetMethod("OnClick",Hidden).Invoke(reset,new object[]{EventArgs.Empty});
+        Check(artworkToggle.Checked && level.Value==35 && level.Enabled,"restore defaults updates both appearance editors");
+        var hero=(ArcanePanel)Field("hero");
+        using(var sample=new System.Drawing.Bitmap(hero.Width,hero.Height)){
+            hero.SetAppearance(false,35);hero.DrawToBitmap(sample,hero.ClientRectangle);
+            var plain=sample.GetPixel(hero.Width/2,hero.Height/2);
+            hero.SetAppearance(true,35);hero.DrawToBitmap(sample,hero.ClientRectangle);
+            Check(plain.ToArgb()==ArcaneTheme.Background.ToArgb() && plain!=sample.GetPixel(hero.Width/2,hero.Height/2),
+                "artwork toggle renders the embedded scene and retains the plain theme");
+        }
+        Check(form.Text==MainForm.ReleaseTitle && ((AppSettings)Field("settings")).OllamaKeepAlive=="7m","existing settings loaded into release form");
         Check(Button("comfy","Start").Enabled && !Button("comfy","Stop").Enabled,"offline buttons");
         await Call("Run",new Func<Task>(()=>Call("StartGroup",false)));
         var toggles=(System.Collections.Generic.Dictionary<string,CheckBox>)Field("switches");
@@ -226,7 +246,7 @@ partial class Integration
         using(var f=File.Create(cfg)) new System.Xml.Serialization.XmlSerializer(typeof(AppSettings)).Serialize(f,settings);
         var legacy=new System.Xml.XmlDocument();
         legacy.Load(cfg);
-        foreach(string name in new[]{"TavernHost","ComfyHost","TavernAppMode","ComfyAppMode","AutoConnectTailscale","DisconnectTailscaleOnExit","IncludeTavern","IncludeOllama","IncludeComfy","IncludeTailscale"})
+        foreach(string name in new[]{"ShowArtwork","ArtworkIntensity","TavernHost","ComfyHost","TavernAppMode","ComfyAppMode","AutoConnectTailscale","DisconnectTailscaleOnExit","IncludeTavern","IncludeOllama","IncludeComfy","IncludeTailscale"})
         {
             var node=legacy.DocumentElement.SelectSingleNode(name);
             legacy.DocumentElement.RemoveChild(node);

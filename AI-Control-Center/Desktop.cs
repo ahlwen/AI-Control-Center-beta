@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -92,11 +92,18 @@ namespace AIControlCenter
             if(GetSystemTimes(out idle,out kernel,out user))
             {
                 long total=kernel+user;
-                if(lastTotal>0 && total>lastTotal) cpu="CPU "+Math.Max(0,Math.Min(100,100*(1-(double)(idle-lastIdle)/(total-lastTotal)))).ToString("0")+"%";
+                if(lastTotal>0 && total>lastTotal) {
+                    int load=(int)Math.Round(Math.Max(0,Math.Min(100,100*(1-(double)(idle-lastIdle)/(total-lastTotal)))));
+                    cpu="CPU "+load+"%";cpuMeter.Value=load;cpuMeter.Invalidate();
+                }
                 lastTotal=total; lastIdle=idle;
             }
             var mem=new MemoryStatus();
-            systemMetrics.Text=cpu+(GlobalMemoryStatusEx(mem)?"     RAM "+((mem.Total-mem.Available)/1073741824.0).ToString("0.0")+" / "+(mem.Total/1073741824.0).ToString("0.0")+" GB":"");
+            systemMetrics.Text=cpu;
+            if(GlobalMemoryStatusEx(mem) && mem.Total>0) {
+                ramLabel.Text="RAM "+((mem.Total-mem.Available)/1073741824.0).ToString("0.0")+" / "+(mem.Total/1073741824.0).ToString("0.0")+" GB";
+                ramMeter.Value=(int)(100.0*(mem.Total-mem.Available)/mem.Total);ramMeter.Invalidate();
+            } else {ramLabel.Text="RAM unavailable";ramMeter.Value=0;ramMeter.Invalidate();}
         }
     }
 }

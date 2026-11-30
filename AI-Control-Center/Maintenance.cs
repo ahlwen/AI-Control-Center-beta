@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -202,7 +202,7 @@ namespace AIControlCenter
     public partial class MainForm
     {
         readonly Label updateStatus=new Label{Text="Ready",AutoSize=true};
-        readonly TextBox updateOutput=new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,
+        readonly TextBox updateOutput=new ArcaneLogView{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,
             BackColor=Color.FromArgb(14,17,22),ForeColor=Color.Gainsboro,Dock=DockStyle.Fill};
         void EnableSettings(Control container,bool enabled)
         {
@@ -223,7 +223,7 @@ namespace AIControlCenter
             foreach(string key in new[]{"tavern","ollama","comfy"})
             {
                 Service service=services[key];
-                var b=MakeButton("Update "+service.Name,Color.FromArgb(53,75,112),150);
+                var b=MakeButton("Update "+service.Name,ButtonRole.Secondary,150);
                 b.Click+=async delegate {await Run(()=>Maintain(service));};
                 buttons.Controls.Add(b);
             }
