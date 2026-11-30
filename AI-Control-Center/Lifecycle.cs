@@ -89,7 +89,7 @@ namespace AIControlCenter
         {
             foreach(Service s in services.Values)
                 Display(s,await Inspect(s));
-            await RefreshVpn();
+            await RefreshVpn();await RefreshCustom();
             initialized=true;
             ControlsForState();
         }
@@ -104,9 +104,9 @@ namespace AIControlCenter
             }
             VpnControls(enabled);
             foreach(var box in switches.Values) box.Enabled=enabled;
-            allStart.Text="Start All ("+switches.Values.Count(b=>b.Checked)+")";
-            allStart.Enabled=(switches["tailscale"].Checked && vpnStart.Enabled) || services.Values.Any(s=>switches[s.Key].Checked && s.Start.Enabled);
-            allStop.Enabled=vpnStop.Enabled || services.Values.Any(s=>s.Stop.Enabled);
+            presetPicker.Enabled=presetTools.Enabled=enabled;UpdateAppControls();allStart.Text="Start All ("+workflows.Active.Members.Count+")";
+            allStart.Enabled=(enabled && workflows.Applications.Any(a=>workflows.Active.Members.Contains(a.Id) && Runtime(a).CanStart)) || (switches["tailscale"].Checked && vpnStart.Enabled) || services.Values.Any(s=>switches[s.Key].Checked && s.Start.Enabled);
+            allStop.Enabled=(enabled && customStates.Values.Any(s=>s.CanClose)) || vpnStop.Enabled || services.Values.Any(s=>s.Stop.Enabled);
             EnableSettings(tabs.TabPages[4],enabled);
         }
         async Task Run(Func<Task> action)
@@ -130,13 +130,13 @@ namespace AIControlCenter
 
         async Task StartGroup(bool selected)
         {
-            foreach(string key in new[]{"ollama","comfy","tavern"})
+            foreach(string key in selected ? new[]{"ollama","comfy","tavern"} : workflows.Active.Members.ToArray())
             {
-                if(!selected && !switches[key].Checked) continue;
+                if(key=="tailscale"){if(settings.ManageVpn)await ChangeVpn(true);continue;}if(!services.ContainsKey(key)){var app=workflows.Applications.First(a=>a.Id==key);var before=Runtime(app).Owned;await StartCustom(app);if(app.Delay>0 && before!=Runtime(app).Owned)await Task.Delay(app.Delay*1000);continue;}
                 if(selected && !(key=="ollama"?settings.AutoStartOllama:key=="comfy"?settings.AutoStartComfy:settings.AutoStartTavern)) continue;
                 await StartService(services[key]);
             }
-            if(settings.ManageVpn && (selected ? settings.AutoConnectTailscale : switches["tailscale"].Checked)) await ChangeVpn(true);
+            if(settings.ManageVpn && selected && settings.AutoConnectTailscale) await ChangeVpn(true);
             if((selected ? settings.AutoStartTavern : switches["tavern"].Checked) && settings.OpenTavernWhenReady && services["tavern"].Status==State.Online)
                 OpenFrontend(services["tavern"]);
         }
@@ -159,12 +159,12 @@ namespace AIControlCenter
         {
             try
             {
-                Observation before=await Inspect(s);
+                if(!launching.Add(s.Key))return;try { SetState(s,State.Starting,"Checking existing instance."); Observation before=await Inspect(s);
                 Display(s,before);
                 if(before.Problem!=null || before.Healthy) return;
                 if(before.Pid==0 && before.PendingPid==0 && !LauncherAlive(s))
                 {
-                    var info=new ProcessStartInfo {
+                    SetState(s,State.Starting,"Launching.");var info=new ProcessStartInfo {
                         FileName=s.Executable,
                         Arguments=s.Arguments, UseShellExecute=false, CreateNoWindow=true,
                         WorkingDirectory=s.WorkingDirectory??Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -205,7 +205,7 @@ namespace AIControlCenter
                         throw new IOException("Launcher exited with code "+s.Root.ExitCode+".");
                     await Task.Delay(350);
                 } while(timer.Elapsed.TotalSeconds<settings.StartupTimeoutSeconds);
-                throw new TimeoutException("Startup timed out. "+s.Error);
+                throw new TimeoutException("Startup timed out. "+s.Error); } finally { launching.Remove(s.Key); }
             }
             catch(Exception ex) { Log(s,"Startup: "+ex.Message); SetState(s,State.Error,ex.Message); }
         }
@@ -311,7 +311,7 @@ namespace AIControlCenter
 
         async Task<bool> StopGroup()
         {
-            bool ok=true;
+            bool ok=true;foreach(var app in workflows.Applications)if(!await CloseCustom(app))ok=false;
             foreach(string key in new[]{"tavern","comfy","ollama"})
                 if(!await StopService(services[key])) ok=false;
             return ok;

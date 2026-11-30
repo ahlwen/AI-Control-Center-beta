@@ -12,11 +12,15 @@ AI Control Center simplifies the process of running multiple local AI services b
 
 Originally developed as a personal utility to eliminate the inconvenience of manually launching and managing multiple AI services, it is now available to the community as a free, open-source application.
 
+## Workflow Management in v1.7.0
+
+Organize your built-in services and local Windows applications into named startup presets. See the [workflow and registration guide](AI-Control-Center/README.md#startup-presets-and-custom-applications) for migration, monitoring modes and preview testing.
+
 ## Download
 
 [Download AI Control Center — Windows x64](https://github.com/ahlwen/AI-Control-Center-beta/releases)
 
-**Current release:** [v1.6.0 — Arcane Workshop](https://github.com/ahlwen/AI-Control-Center-beta/releases/tag/v1.6.0)
+**Current release:** [v1.7.0 - Workflow Management](https://github.com/ahlwen/AI-Control-Center-beta/releases/tag/v1.7.0)
 
 ## Supported Services
 

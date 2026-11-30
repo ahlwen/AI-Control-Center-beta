@@ -26,6 +26,7 @@ try{
     foreach($page in $tabs.TabPages){$tabs.SelectedTab=$page;Pump;if(!$page.Visible){throw "Hidden tab $($page.Text)"}}
     $tabs.SelectedIndex=0;Pump
     Snapshot $form 'Dashboard'
+    $tabs.SelectedIndex=5;Pump;Snapshot $form 'Applications'
     $form.Size=$form.MinimumSize;Pump
     foreach($page in $tabs.TabPages){$tabs.SelectedTab=$page;Pump}
     $tabs.SelectedIndex=4;Pump;Snapshot $form 'Settings'
@@ -44,5 +45,5 @@ try{
         foreach($page in $pages.TabPages){$pages.SelectedTab=$page;Pump;if(!$page.Visible){throw 'Setup tab hidden'}}
         $pages.SelectedIndex=0;Pump;Snapshot $setup 'Setup'
     }finally{$setup.Dispose()}
-    Write-Output 'PASS native WinForms startup, five main tabs, four setup tabs, minimum-size resize and control captures'
+    Write-Output 'PASS native WinForms startup, six main tabs, four setup tabs, minimum-size resize and control captures'
 }finally{$form.Dispose()}

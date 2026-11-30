@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.7.0 - Workflow Management
+
+Community feedback inspired named startup presets and a generic launcher for local applications. The Arcane Workshop dashboard retains its existing service controls and adds a compact preset selector, ordered membership, a default preset, and an Applications tab. Custom registrations support process, port, combined, HTTP-assisted and launch-only monitoring. Existing Start All selections migrate automatically. Use the optional `--preview` argument for an isolated test profile.
+
+
 ## v1.6.0 — Arcane Workshop
 
 - Added the supplied lantern artwork, embedded as a compact JPEG alongside the existing multi-resolution application icon. The full-resolution original PNG is included in the source.

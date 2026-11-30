@@ -36,11 +36,18 @@ namespace AIControlCenter
         {
             return new Label { Text=text, AutoSize=true, ForeColor=Gold, Font=new Font("Segoe UI Semibold",11) };
         }
+        internal static ContextMenuStrip CreateMenu()
+        {
+            return new ContextMenuStrip {
+                Font = SystemFonts.MenuFont, ForeColor = Text, BackColor = Panel,
+                Renderer = new ArcaneMenuRenderer(), ShowImageMargin = false
+            };
+        }
         internal static void Apply(Control control)
         {
             if (control is Form) { control.BackColor=Background; control.ForeColor=Text; }
             else if (control is TabPage) { ((TabPage)control).UseVisualStyleBackColor=false; control.BackColor=Panel; control.ForeColor=Text; }
-            else if (control is TextBoxBase || control is ComboBox || control is NumericUpDown)
+            else if (control is TextBoxBase || control is ComboBox || control is NumericUpDown || control is ListBox)
             { control.BackColor=Input; control.ForeColor=Text; }
             else if (control is CheckBox || control is RadioButton)
             { var b=(ButtonBase)control; b.FlatStyle=FlatStyle.Flat; b.ForeColor=Text; b.BackColor=Panel; }
@@ -170,11 +177,30 @@ namespace AIControlCenter
             e.Graphics.DrawImageUnscaled(cache,0,0);
         }
     }
+    internal sealed class ArcaneMenuRenderer : ToolStripProfessionalRenderer
+    {
+        internal ArcaneMenuRenderer() : base(new ArcaneMenuPalette()) {}
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Selected || !e.Item.Enabled) { base.OnRenderMenuItemBackground(e); return; }
+            var bounds = new Rectangle(0, 0, e.Item.Width - 1, e.Item.Height - 1);
+            using (var fill = new SolidBrush(ArcaneTheme.Mix(ArcaneTheme.Panel, ArcaneTheme.Selection, .28f)))
+                e.Graphics.FillRectangle(fill, bounds);
+            using (var border = new Pen(ArcaneTheme.Selection))
+                e.Graphics.DrawRectangle(border, bounds);
+        }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? ArcaneTheme.Text : ArcaneTheme.Muted;
+            base.OnRenderItemText(e);
+        }
+    }
+
     internal sealed class ArcaneMenuPalette : ProfessionalColorTable
     {
         public override Color ToolStripDropDownBackground {get{return ArcaneTheme.Panel;}}
         public override Color MenuBorder {get{return ArcaneTheme.Border;}}
-        public override Color MenuItemSelected {get{return ArcaneTheme.Panel;}}
+        public override Color MenuItemSelected {get{return ArcaneTheme.Mix(ArcaneTheme.Panel,ArcaneTheme.Selection,.28f);}}
         public override Color MenuItemBorder {get{return ArcaneTheme.Selection;}}
         public override Color ImageMarginGradientBegin {get{return ArcaneTheme.Panel;}}
         public override Color ImageMarginGradientMiddle {get{return ArcaneTheme.Panel;}}
