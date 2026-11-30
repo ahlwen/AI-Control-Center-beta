@@ -6,6 +6,7 @@
     <AssemblyName>AIControlCenter</AssemblyName>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <PlatformTarget>x64</PlatformTarget>
+    <ApplicationIcon>assets\branding\ai-control-center.ico</ApplicationIcon>
     <LangVersion>5</LangVersion>
     <OutputPath>publish\</OutputPath>
   </PropertyGroup>
@@ -21,6 +22,7 @@
   <ItemGroup>
     <Compile Include="Safety.cs" /><Compile Include="WindowsForChrome.cs" /><Compile Include="Tailscale.cs" /><Compile Include="Dashboard.cs" /><Compile Include="VpnDesktop.cs" /><Compile Include="Installations.cs" /><Compile Include="Setup.cs" /><Compile Include="Desktop.cs" /><Compile Include="Maintenance.cs" /><Compile Include="Identity.cs" /><Compile Include="Lifecycle.cs" /><Compile Include="AIControlCenter.cs" />
     <None Include="AIControlCenter.exe.config" />
+    <EmbeddedResource Include="assets\branding\ai-control-center.ico"><LogicalName>AIControlCenter.ico</LogicalName></EmbeddedResource>
     <None Include="Build-Windows.ps1" />
     <None Include="README.md" />
   </ItemGroup>

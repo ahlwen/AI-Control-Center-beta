@@ -23,6 +23,7 @@ namespace AIControlCenter
         internal AppSettings Result{get{return draft;}}
         internal Setup(AppSettings current,bool fresh)
         {
+            Icon=Branding.ApplicationIcon;
             draft=current.Copy();
             Text=fresh?"AI Control Center • First-time setup":"Service installations";
             BackColor=Color.FromArgb(25,29,36);ForeColor=Color.Gainsboro;Font=new Font("Segoe UI",9);
@@ -107,7 +108,7 @@ namespace AIControlCenter
                 token.ThrowIfCancellationRequested();
                 feedback.Text=result.Count+" installation(s) found. Verify the publisher and folder before selecting a match.";
                 if(result.Count==0)return;
-                using(var dialog=new Form{Text="Choose installations to apply",StartPosition=FormStartPosition.CenterParent,Size=new Size(840,310),BackColor=BackColor,ForeColor=ForeColor}){
+                using(var dialog=new Form{Icon=Branding.ApplicationIcon,Text="Choose installations to apply",StartPosition=FormStartPosition.CenterParent,Size=new Size(840,310),BackColor=BackColor,ForeColor=ForeColor}){
                     var grid=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=6,Padding=new Padding(12)};grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,115));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));dialog.Controls.Add(grid);
                     var choices=new List<ComboBox>();
                     for(int i=0;i<keys.Length;i++){

@@ -14,10 +14,16 @@ using System.Windows.Forms;
 using System.Xml.Serialization;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Integration")]
-[assembly: System.Reflection.AssemblyVersion("1.5.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.5.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.2.0")]
 namespace AIControlCenter
 {
+    internal static class Branding
+    {
+        internal static readonly Icon ApplicationIcon = new Icon(
+            typeof(Branding).Assembly.GetManifestResourceStream("AIControlCenter.ico"));
+    }
+
     [Serializable]
     public partial class AppSettings
     {
@@ -79,7 +85,8 @@ namespace AIControlCenter
         {
             if(configPath!=null) settingsPath=configPath;
             fresh=!File.Exists(settingsPath); settings = LoadSettings(); LocateVpn=ConfiguredVpn;
-            Text = "AI Control Center v1.5.1"; MinimumSize = new Size(860, 620); Size = new Size(1000, 720);
+            Icon = Branding.ApplicationIcon;
+            Text = "AI Control Center v1.5.2"; MinimumSize = new Size(860, 620); Size = new Size(1000, 720);
             StartPosition = FormStartPosition.CenterScreen; BackColor = Color.FromArgb(20, 23, 29); ForeColor = Color.FromArgb(230, 234, 240);
             Font = new Font("Segoe UI", 9F); BuildServices(); ApplyServiceSettings(); BuildUI(); ControlsForState();
             refreshTimer.Interval=2500;
@@ -140,7 +147,7 @@ namespace AIControlCenter
             Button settingsButton=MakeButton("Settings",Color.FromArgb(61,67,79),100); settingsButton.Click+=delegate { tabs.SelectedIndex=4; }; actions.Controls.Add(settingsButton); root.Controls.Add(actions,0,1);
             tabs.Dock=DockStyle.Fill; tabs.Appearance=TabAppearance.Normal; AddDashboard(root); root.Controls.Add(tabs,0,3);
             AddServiceTab(services["ollama"]); AddServiceTab(services["comfy"]); AddServiceTab(services["tavern"]); AddVpnTab(); AddSettingsTab();
-            tray.Icon=SystemIcons.Application; tray.Text="AI Control Center"; tray.Visible=true; var menu=new ContextMenuStrip(); menu.Items.Add("Show",null,delegate { Show(); WindowState=FormWindowState.Normal; Activate(); }); menu.Items.Add("Exit",null,delegate { explicitExit=true; Close(); }); tray.ContextMenuStrip=menu; tray.DoubleClick+=delegate { Show(); WindowState=FormWindowState.Normal; Activate(); };
+            tray.Icon=Branding.ApplicationIcon; tray.Text="AI Control Center"; tray.Visible=true; var menu=new ContextMenuStrip(); menu.Items.Add("Show",null,delegate { Show(); WindowState=FormWindowState.Normal; Activate(); }); menu.Items.Add("Exit",null,delegate { explicitExit=true; Close(); }); tray.ContextMenuStrip=menu; tray.DoubleClick+=delegate { Show(); WindowState=FormWindowState.Normal; Activate(); };
         }
         Button MakeButton(string text,Color color,int width) { return new Button { Text=text, Width=width, Height=38, FlatStyle=FlatStyle.Flat, BackColor=color, ForeColor=Color.White, Font=new Font("Segoe UI Semibold",9F), Margin=new Padding(0,0,10,0), Cursor=Cursors.Hand }; }
         void AddServiceTab(Service s)

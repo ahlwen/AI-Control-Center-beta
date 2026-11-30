@@ -1,12 +1,14 @@
 # AI Control Center
 
+<img src="assets/branding/ai-control-center-original.png" alt="AI Control Center lantern and gear emblem" width="96" height="96">
+
 A Windows x64 desktop dashboard for SillyTavern, Ollama, ComfyUI, and Tailscale. Start the services you need for a session, see when their endpoints are ready, and open their interfaces from one window.
 
 ![AI Control Center v1.5 dashboard showing Start All selections and an unconfigured Ollama service](docs/screenshots/dashboard.png)
 
 ## Install on Windows 11 x64
 
-1. Open the **Releases** section of this repository. Under the v1.5.1 release assets, download **AI-Control-Center-v1.5.1-Public-Windows-x64.zip**.
+1. Open the **Releases** section of this repository. Under the v1.5.2 release assets, download **AI-Control-Center-v1.5.2-Public-Windows-x64.zip**.
 2. Right-click the ZIP, choose **Extract All**, and open the extracted folder. Keep the executable and its adjacent configuration file together.
 3. Run **AIControlCenter.exe**. The app uses the Windows .NET Framework 4.8 runtime and runs under your Windows account. Install separately whichever managed services you intend to use.
 4. In first-time setup, choose **Scan for Installations**. For a portable or unusual location, choose **Scan drive / folder** and select its parent folder. Review the candidates, or use **Browse** to supply paths manually.
@@ -33,7 +35,7 @@ Use 64-bit Windows PowerShell from the repository root. The build script uses th
 ```powershell
 .\Build-Windows.ps1
 .\tests\Run-Windows.ps1
-.\Package-Public.ps1 -Destination ..\AI-Control-Center-v1.5.1-Public-Windows-x64.zip
+.\Package-Public.ps1 -Destination ..\AI-Control-Center-v1.5.2-Public-Windows-x64.zip
 ```
 
 Choose a new destination for the ZIP. The packaging script includes the executable, runtime configuration, end-user README, changelog, and license. The Windows fixture suite covers discovery, setup, service controls, frontend launching, Tailscale, and maintenance. Live VPN changes, real third-party upgrades, and hardware readings require integration testing with those installations.

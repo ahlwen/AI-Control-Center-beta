@@ -6,7 +6,9 @@ if (-not (Test-Path -LiteralPath $compiler)) {
 }
 $outDir = Join-Path $projectRoot 'publish'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+$icon = Join-Path $projectRoot 'assets\branding\ai-control-center.ico'
 $compilerArgs = @(
+    ('/win32icon:' + $icon), ('/resource:' + $icon + ',AIControlCenter.ico'),
     '/nologo', '/target:winexe', '/platform:x64', '/optimize+',
     ('/out:' + (Join-Path $outDir 'AIControlCenter.exe')),
     '/reference:System.Runtime.Serialization.dll', '/reference:System.ServiceProcess.dll', '/reference:System.dll', '/reference:System.Core.dll', '/reference:System.Drawing.dll',

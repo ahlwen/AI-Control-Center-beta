@@ -94,7 +94,12 @@ partial class Integration
     }
     static async Task Suite()
     {
-        Check(form.Text.EndsWith("v1.5.1") && ((AppSettings)Field("settings")).OllamaKeepAlive=="7m","existing settings loaded into v1.5.1 form");
+        Check(Object.ReferenceEquals(form.Icon, Branding.ApplicationIcon) &&
+              Object.ReferenceEquals(((NotifyIcon)Field("tray")).Icon, form.Icon),
+              "main window and notification area use the embedded application icon");
+        using(var setup = new Setup((AppSettings)Field("settings"), false))
+            Check(Object.ReferenceEquals(setup.Icon, form.Icon), "setup uses the application icon");
+        Check(form.Text.EndsWith("v1.5.2") && ((AppSettings)Field("settings")).OllamaKeepAlive=="7m","existing settings loaded into v1.5.2 form");
         Check(Button("comfy","Start").Enabled && !Button("comfy","Stop").Enabled,"offline buttons");
         await Call("Run",new Func<Task>(()=>Call("StartGroup",false)));
         var toggles=(System.Collections.Generic.Dictionary<string,CheckBox>)Field("switches");
