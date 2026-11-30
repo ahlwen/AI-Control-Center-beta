@@ -34,14 +34,14 @@ namespace AIControlCenter
             }finally{binding=false;restoringSwitch=false;}
             if(allStop!=null && tabs.TabCount>=5)ControlsForState();
         }
-        void AddPresetControls(FlowLayoutPanel bar,FlowLayoutPanel strip){
+        void AddPresetControls(FlowLayoutPanel bar){
             presetPicker.Margin=new Padding(0,6,8,0);bar.Controls.Add(presetPicker);bar.Controls.SetChildIndex(presetPicker,0);
             presetPicker.SelectedIndexChanged+=delegate{
                 if(binding || presetPicker.SelectedItem==null)return;
                 var id=((StartupPreset)presetPicker.SelectedItem).Id;
                 EditWorkflow(delegate{var next=workflows.Copy();next.ActiveId=id;try{SaveWorkflows(next);}finally{BindWorkflows();}});
             };
-            presetTools=WorkflowEditor.Button("Manage presets");strip.Controls.Add(presetTools);
+            presetTools=MakeButton("Manage presets",ButtonRole.Secondary,118);bar.Controls.Add(presetTools);
             var menu=ArcaneTheme.CreateMenu();
             presetTools.Disposed+=delegate{menu.Dispose();};
             foreach(string command in new[]{"New","Edit / rename","Duplicate","Delete","Select default"}){

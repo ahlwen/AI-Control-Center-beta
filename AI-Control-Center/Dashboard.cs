@@ -48,10 +48,10 @@ namespace AIControlCenter
             }
             finally {if(File.Exists(temporary)) File.Delete(temporary);}
         }
-        void AddDashboard(TableLayoutPanel layout)
+        void AddDashboard(TableLayoutPanel layout,FlowLayoutPanel actions)
         {
             var strip=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false};
-            strip.Controls.Add(new Label{Text="Include in Start All",AutoSize=true,Margin=new Padding(0,8,14,0)});
+            strip.Controls.Add(new Label{Text="Include in preset Start All",AutoSize=true,Margin=new Padding(0,8,14,0)});
             bool[] initial={settings.IncludeTavern,settings.IncludeOllama,settings.IncludeComfy,settings.IncludeTailscale};
             string[] names={"SillyTavern","Ollama","ComfyUI","Tailscale"};
             for(int i=0;i<serviceKeys.Length;i++)
@@ -80,7 +80,7 @@ namespace AIControlCenter
                     ControlsForState();
                 };
             }
-            layout.Controls.Add(strip,0,2);AddPresetControls((FlowLayoutPanel)layout.GetControlFromPosition(0,1),strip);
+            layout.Controls.Add(strip,0,2);AddPresetControls(actions);
             try{if(!fresh){if(!File.Exists(WorkflowPath)){if(!File.Exists(settingsPath+".pre-v1.7.bak"))File.Copy(settingsPath,settingsPath+".pre-v1.7.bak");WriteSelection(null);workflows.Save(WorkflowPath);}}}catch(Exception ex){MessageBox.Show(this,"Could not migrate the Start All preferences. "+ex.Message,Text);}
         }
     }

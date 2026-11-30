@@ -104,7 +104,20 @@ namespace AIControlCenter
     {
         internal ArcaneLogView(){Multiline=true;ReadOnly=true;ScrollBars=ScrollBars.Vertical;Font=new Font("Consolas",9);}
     }
-    internal sealed class ArcaneComboBox : ComboBox { internal ArcaneComboBox(){FlatStyle=FlatStyle.Flat;} }
+    internal sealed class ArcaneComboBox : ComboBox
+    {
+        internal ArcaneComboBox(){FlatStyle=FlatStyle.Flat;DrawMode=DrawMode.OwnerDrawFixed;}
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            bool selected=(e.State & DrawItemState.Selected)!=0;
+            Color background=selected?ArcaneTheme.Mix(ArcaneTheme.Panel,ArcaneTheme.Selection,.38f):ArcaneTheme.Input;
+            using(var brush=new SolidBrush(background))e.Graphics.FillRectangle(brush,e.Bounds);
+            string value=e.Index>=0?GetItemText(Items[e.Index]):Text;
+            TextRenderer.DrawText(e.Graphics,value,e.Font,e.Bounds,Enabled?ArcaneTheme.Text:ArcaneTheme.Muted,
+                TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
+            e.DrawFocusRectangle();
+        }
+    }
     internal sealed class ArcaneTabControl : TabControl
     {
         internal ArcaneTabControl()

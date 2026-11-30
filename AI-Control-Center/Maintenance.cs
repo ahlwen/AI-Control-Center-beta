@@ -212,14 +212,15 @@ namespace AIControlCenter
                 else if(child.HasChildren) EnableSettings(child,enabled);
             }
         }
+        FlowLayoutPanel serviceUpdateActions;
         void MaintenanceLayout(TableLayoutPanel grid)
         {
             Action<Control,int> add=delegate(Control c,int height) {
                 int row=grid.RowCount++; grid.RowStyles.Add(new RowStyle(SizeType.Absolute,height));
                 grid.Controls.Add(c,0,row); grid.SetColumnSpan(c,2);
             };
-            add(new Label{Text="Maintenance && Updates",Font=new Font("Segoe UI Semibold",12),AutoSize=true},34);
-            var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill};
+            Section(grid,"Managed Service Updates");
+            var buttons=serviceUpdateActions=new FlowLayoutPanel{Name="ServiceUpdateActions",Dock=DockStyle.Fill};
             foreach(string key in new[]{"tavern","ollama","comfy"})
             {
                 Service service=services[key];

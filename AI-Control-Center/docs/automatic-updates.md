@@ -1,6 +1,6 @@
 # Automatic application updates
 
-Version 1.8 introduces self-update for portable Windows x64 installations. Install 1.8 manually when upgrading from 1.7. **Settings â†’ AI Control Center updates** shows the installed version, available version, release notes, progress and installation controls. Managed-service maintenance remains a separate feature.
+Version 1.8 introduces self-update for portable Windows x64 installations. Install 1.8 manually when upgrading from 1.7. **Updates → AI Control Center Updates** shows the installed version, available version, release notes, progress and installation controls. Managed-service maintenance remains a separate feature.
 
 | Preference | Behavior |
 | --- | --- |
@@ -9,13 +9,13 @@ Version 1.8 introduces self-update for portable Windows x64 installations. Insta
 | Download and ask before installing | Download and verify the package automatically. Installation requires the Install and restart action. |
 | Download and install on exit | Requires explicit opt-in. A true user exit installs a fully staged update. Minimize-to-tray keeps the controller running. A hidden startup check exits after the new version confirms readiness. |
 
-Use a local, private, writable installation directory and run as a standard user. Automatic install requires at least 100 MiB of free space. A manual download remains available for protected, shared, elevated or incompatible installations. Failed checks can be retried from Settings. Automatic checks use GitHub's public latest stable release endpoint without credentials. The latest designation must point to the intended stable version. GitHub outages, authorization errors and rate limits do not trigger a fallback download from another site.
+Use a local, private, writable installation directory and run as a standard user. Automatic install requires at least 100 MiB of free space. A manual download remains available for protected, shared, elevated or incompatible installations. Failed checks can be retried from Updates. Automatic checks use GitHub's public latest stable release endpoint without credentials. The latest designation must point to the intended stable version. GitHub outages, authorization errors and rate limits do not trigger a fallback download from another site.
 
 ## What happens on installation
 
 The controller streams into a temporary file, checks the package against the named checksum and GitHub's asset digest, and validates the archive and embedded x64 assembly. A temporary copy of the current executable under `.acc-update` runs in helper mode under the same Windows account. The helper waits for the controller to exit, takes an exclusive transaction lock, rechecks the current official release online, and validates the staged bytes again. If GitHub is unavailable at installation time, the update stops.
 
-The helper atomically replaces only `AIControlCenter.exe`, retaining the previous executable. The adjacent runtime configuration must already match the package exactly. README, license and changelog files from the original extraction stay in place. Open release notes in Settings or extract the full manual ZIP for updated documentation. A future format or runtime configuration change needs a manual upgrade.
+The helper atomically replaces only `AIControlCenter.exe`, retaining the previous executable. The adjacent runtime configuration must already match the package exactly. README, license and changelog files from the original extraction stay in place. Open release notes in Updates or extract the full manual ZIP for updated documentation. A future format or runtime configuration change needs a manual upgrade.
 
 An update-specific exit skips Stop on Exit and Tailscale disconnect. The restarted controller skips automatic service starts. Existing services continue independently. Process handles and session-only launch guards are in memory. Monitorable external services can be rediscovered. Check launch-only applications before starting them again after a restart.
 

@@ -9,7 +9,7 @@ Copy-Item "$project/publish/AIControlCenter.exe*" $old
 Copy-Item "$project/*.cs","$project/*.config","$project/app.manifest","$project/Build-Windows.ps1" $fixture
 Copy-Item "$project/assets" $fixture -Recurse
 $main=Join-Path $fixture AIControlCenter.cs
-$text=[IO.File]::ReadAllText($main).Replace('1.8.0','1.8.1').Replace('Local\AIControlCenter-v1.1','Local\ACC-fixture-'+[guid]::NewGuid())
+$text=[IO.File]::ReadAllText($main).Replace('1.8.1','1.8.2').Replace('Local\AIControlCenter-v1.1','Local\ACC-fixture-'+[guid]::NewGuid())
 [IO.File]::WriteAllText($main,$text)
 & "$fixture/Build-Windows.ps1"
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'

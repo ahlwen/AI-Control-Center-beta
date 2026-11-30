@@ -14,9 +14,9 @@ using System.Windows.Forms;
 using System.Xml.Serialization;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Integration")]
-[assembly: System.Reflection.AssemblyVersion("1.8.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.8.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.8.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.8.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.8.1")]
+[assembly: System.Reflection.AssemblyFileVersion("1.8.1.0")]
 namespace AIControlCenter
 {
     internal static class Branding
@@ -140,17 +140,20 @@ namespace AIControlCenter
         void BuildUI()
         {
             var root = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Padding=new Padding(16), BackColor=BackColor };
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 182)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, 64)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40)); root.RowStyles.Add(new RowStyle(SizeType.Percent,100)); Controls.Add(root);
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 170)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40)); root.RowStyles.Add(new RowStyle(SizeType.Percent,100)); Controls.Add(root);
             BuildWorkshopHeader(root);
-            var actions = new FlowLayoutPanel { Dock=DockStyle.Fill, WrapContents=false, Padding=new Padding(0,16,0,0) };
+            var toolbar=new TableLayoutPanel {Dock=DockStyle.Fill,RowCount=1,ColumnCount=2,Margin=Padding.Empty,Padding=new Padding(0,6,0,2)};
+            toolbar.RowStyles.Add(new RowStyle(SizeType.Percent,100));toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var actions=new FlowLayoutPanel {WrapContents=false,Dock=DockStyle.Fill,Margin=Padding.Empty};
+            var shortcuts=new FlowLayoutPanel {AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,Anchor=AnchorStyles.Top|AnchorStyles.Right,Margin=new Padding(12,0,0,0)};
+            toolbar.Controls.Add(actions,0,0);toolbar.Controls.Add(shortcuts,1,0);root.Controls.Add(toolbar,0,1);
             allStart=MakeButton("Start All",ButtonRole.Primary,112); allStart.Click+=async delegate { await Run(()=>StartGroup(false)); }; actions.Controls.Add(allStart);
             allStop=MakeButton("Stop All",ButtonRole.Danger,112); allStop.Click+=async delegate { await Run(async delegate { if(ConfirmStop("all servers and Tailscale remote access")) await StopAllManaged(); }); }; actions.Controls.Add(allStop);
-            Button openT=MakeButton("Open SillyTavern",ButtonRole.Secondary,154); openT.Click+=delegate { OpenFrontend(services["tavern"]); }; actions.Controls.Add(openT);
-            Button openC=MakeButton("Open ComfyUI",ButtonRole.Secondary,135); openC.Click+=delegate { OpenFrontend(services["comfy"]); }; actions.Controls.Add(openC);
-            Button settingsButton=MakeButton("Settings",ButtonRole.Neutral,100); settingsButton.Click+=delegate { tabs.SelectedIndex=4; }; actions.Controls.Add(settingsButton); root.Controls.Add(actions,0,1);
-            tabs.Dock=DockStyle.Fill; tabs.Appearance=TabAppearance.Normal; AddDashboard(root); root.Controls.Add(tabs,0,3);
-            AddServiceTab(services["ollama"]); AddServiceTab(services["comfy"]); AddServiceTab(services["tavern"]); AddVpnTab(); AddSettingsTab(); AddApplicationsTab();
-            tray.Icon=Branding.ApplicationIcon; tray.Text="AI Control Center — Arcane Workshop"; tray.Visible=true; var menu=ArcaneTheme.CreateMenu(); menu.Items.Add("Show",null,delegate { Show(); WindowState=FormWindowState.Normal; Activate(); }); menu.Items.Add("Exit",null,delegate { explicitExit=true; Close(); }); tray.ContextMenuStrip=menu; tray.DoubleClick+=delegate { Show(); WindowState=FormWindowState.Normal; Activate(); };
+            Button openT=MakeButton("Open SillyTavern",ButtonRole.Secondary,154); openT.Click+=delegate { OpenFrontend(services["tavern"]); }; shortcuts.Controls.Add(openT);
+            Button openC=MakeButton("Open ComfyUI",ButtonRole.Secondary,135); openC.Click+=delegate { OpenFrontend(services["comfy"]); }; shortcuts.Controls.Add(openC);
+            tabs.ItemSize=new Size(103,36); tabs.Dock=DockStyle.Fill; tabs.Appearance=TabAppearance.Normal; AddDashboard(root,actions); root.Controls.Add(tabs,0,3);
+            AddServiceTab(services["ollama"]); AddServiceTab(services["comfy"]); AddServiceTab(services["tavern"]); AddVpnTab(); AddSettingsTab(); AddApplicationsTab(); AddUpdatesTab(); AddCreditsTab();
+            tray.Icon=Branding.ApplicationIcon; tray.Text="AI Control Center - Arcane Workshop"; tray.Visible=true; var menu=ArcaneTheme.CreateMenu(); menu.Items.Add("Show",null,delegate { Show(); WindowState=FormWindowState.Normal; Activate(); }); menu.Items.Add("Exit",null,delegate { explicitExit=true; Close(); }); tray.ContextMenuStrip=menu; tray.DoubleClick+=delegate { Show(); WindowState=FormWindowState.Normal; Activate(); };
         }
         Button MakeButton(string text,ButtonRole role,int width)
         {
@@ -171,36 +174,68 @@ namespace AIControlCenter
             var logTitle=ArcaneTheme.Heading("Service log"); panel.Controls.Add(logTitle,0,2);
             s.Log=new ArcaneLogView { Dock=DockStyle.Fill, Multiline=true, ReadOnly=true, ScrollBars=ScrollBars.Vertical, BackColor=Color.FromArgb(14,17,22), ForeColor=Color.FromArgb(210,218,228), BorderStyle=BorderStyle.FixedSingle, Font=new Font("Consolas",9F) }; panel.Controls.Add(s.Log,0,3);
         }
+        TableLayoutPanel AddPageGrid(TabPage page)
+        {
+            var outer=new Panel {Dock=DockStyle.Fill,AutoScroll=true,Padding=new Padding(14,8,14,8)};
+            var grid=new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=2,MaximumSize=new Size(800,0)};
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,226));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            outer.Controls.Add(grid);page.Controls.Add(outer);return grid;
+        }
+        void Section(TableLayoutPanel grid,string title)
+        {
+            int row=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var heading=ArcaneTheme.Heading(title);heading.Margin=new Padding(0,10,0,6);
+            grid.Controls.Add(heading,0,row);grid.SetColumnSpan(heading,2);
+        }
+        void AddCreditsTab()
+        {
+            var page=new TabPage("Credits");tabs.TabPages.Add(page);
+            var grid=AddPageGrid(page);Section(grid,"Credits");
+            foreach(var credit in new[]{new[]{"Creator","ahlwen"},new[]{"Code","ChatGPT"}}){
+                int row=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                grid.Controls.Add(new Label{Text=credit[0],AutoSize=true,Margin=new Padding(0,5,0,5)},0,row);
+                grid.Controls.Add(new Label{Text=credit[1],AutoSize=true,ForeColor=ArcaneTheme.Text,Margin=new Padding(0,5,0,5)},1,row);
+            }
+        }
+        void AddUpdatesTab()
+        {
+            var page=new TabPage("Updates");tabs.TabPages.Add(page);
+            var grid=AddPageGrid(page);AddUpdates(grid);MaintenanceLayout(grid);
+        }
         void AddSettingsTab()
         {
-            var page=new TabPage("Settings") { BackColor=Color.FromArgb(25,29,36), ForeColor=ForeColor }; tabs.TabPages.Add(page);
-            var outer=new Panel { Dock=DockStyle.Fill, AutoScroll=true, Padding=new Padding(18) }; page.Controls.Add(outer);
-            var grid=new TableLayoutPanel { AutoSize=true, Dock=DockStyle.Top, ColumnCount=2, Padding=new Padding(0), Width=860 }; grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,250)); grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); outer.Controls.Add(grid);
+            var page=new TabPage("Settings");tabs.TabPages.Add(page);
+            var grid=AddPageGrid(page);
+            Section(grid,"Service Configuration");
             var scan=MakeButton("Scan for Installations",ButtonRole.Success,185);
             var configure=MakeButton("Configure services…",ButtonRole.Secondary,180);
             scan.Click+=async delegate{await Run(async delegate{Configure(false,true);await RefreshStates();});};
             configure.Click+=async delegate{await Run(async delegate{Configure(false,false);await RefreshStates();});};
-            grid.RowCount=1;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,48));grid.Controls.Add(scan,0,0);grid.Controls.Add(configure,1,0);
-            AddAppearance(grid);AddUpdates(grid);
+            int configRow=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,48));grid.Controls.Add(scan,0,configRow);grid.Controls.Add(configure,1,configRow);
+            AddAppearance(grid);Section(grid,"Service and Connection Settings");
             AddTextSetting(grid,"Ollama keep-alive",()=>settings.OllamaKeepAlive,v=>settings.OllamaKeepAlive=v);
-            AddTextSetting(grid,"Startup timeout (seconds)",()=>settings.StartupTimeoutSeconds.ToString(),v=>settings.StartupTimeoutSeconds=ParseRange(v,120,5,900));
-            AddTextSetting(grid,"Shutdown timeout (seconds)",()=>settings.ShutdownTimeoutSeconds.ToString(),v=>settings.ShutdownTimeoutSeconds=ParseRange(v,20,2,300));
             AddTextSetting(grid,"SillyTavern frontend address",()=>settings.TavernHost,v=>settings.TavernHost=v);
             AddTextSetting(grid,"ComfyUI frontend address",()=>settings.ComfyHost,v=>settings.ComfyHost=v);
             AddCheckSetting(grid,"Open SillyTavern as a Chrome app",()=>settings.TavernAppMode,v=>settings.TavernAppMode=v);
             AddCheckSetting(grid,"Open ComfyUI as a Chrome app",()=>settings.ComfyAppMode,v=>settings.ComfyAppMode=v);
+            Section(grid,"Startup Behavior");
+            AddTextSetting(grid,"Startup timeout (seconds)",()=>settings.StartupTimeoutSeconds.ToString(),v=>settings.StartupTimeoutSeconds=ParseRange(v,120,5,900));
             AddCheckSetting(grid,"Start Ollama with app",()=>settings.AutoStartOllama,v=>settings.AutoStartOllama=v);
             AddCheckSetting(grid,"Start ComfyUI with app",()=>settings.AutoStartComfy,v=>settings.AutoStartComfy=v);
             AddCheckSetting(grid,"Start SillyTavern with app",()=>settings.AutoStartTavern,v=>settings.AutoStartTavern=v);
             AddCheckSetting(grid,"Open SillyTavern when ready",()=>settings.OpenTavernWhenReady,v=>settings.OpenTavernWhenReady=v);
             AddCheckSetting(grid,"Connect Tailscale when Control Center opens",()=>settings.AutoConnectTailscale,v=>settings.AutoConnectTailscale=v);
+            Section(grid,"Shutdown and System Tray Behavior");
+            AddTextSetting(grid,"Shutdown timeout (seconds)",()=>settings.ShutdownTimeoutSeconds.ToString(),v=>settings.ShutdownTimeoutSeconds=ParseRange(v,20,2,300));
             AddCheckSetting(grid,"Disconnect Tailscale when Control Center exits",()=>settings.DisconnectTailscaleOnExit,v=>settings.DisconnectTailscaleOnExit=v);
             AddCheckSetting(grid,"Minimize to system tray",()=>settings.MinimizeToTray,v=>settings.MinimizeToTray=v);
             AddCheckSetting(grid,"Stop managed servers on exit",()=>settings.StopOnExit,v=>settings.StopOnExit=v);
-            var save=MakeButton("Save Settings",ButtonRole.Secondary,130); save.Margin=new Padding(0,12,0,0); save.Click+=delegate { try { Frontend.Address(settings.TavernHost,settings.TavernPort); Frontend.Address(settings.ComfyHost,settings.ComfyPort); SaveSettings(); } catch(Exception ex){MessageBox.Show(this,ex.Message,Text);return;} ApplyServiceSettings(); MessageBox.Show("Settings saved.","AI Control Center",MessageBoxButtons.OK,MessageBoxIcon.Information); }; int saveRow=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,60));grid.Controls.Add(save,0,saveRow);grid.SetColumnSpan(save,2); MaintenanceLayout(grid);
+            var save=MakeButton("Save Settings",ButtonRole.Secondary,130); save.Margin=new Padding(0,12,0,0); save.Click+=delegate { try { Frontend.Address(settings.TavernHost,settings.TavernPort); Frontend.Address(settings.ComfyHost,settings.ComfyPort); SaveSettings(); } catch(Exception ex){MessageBox.Show(this,ex.Message,Text);return;} ApplyServiceSettings(); MessageBox.Show("Settings saved.","AI Control Center",MessageBoxButtons.OK,MessageBoxIcon.Information); }; 
+            var footer=new FlowLayoutPanel {Dock=DockStyle.Bottom,Height=50,Padding=new Padding(14,5,0,4)};
+            save.Margin=Padding.Empty;footer.Controls.Add(save);page.Controls.Add(footer);footer.SendToBack();
         }
         void AddTextSetting(TableLayoutPanel g,string label,Func<string> read,Action<string> write)
-        { int r=g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.Absolute,38)); var l=new Label { Text=label,AutoSize=true,Anchor=AnchorStyles.Left,TextAlign=ContentAlignment.MiddleLeft }; var t=new ArcaneTextBox { Text=read(),Dock=DockStyle.Top,BackColor=Color.FromArgb(15,18,23),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle }; t.TextChanged+=delegate { write(t.Text); }; g.Controls.Add(l,0,r);g.Controls.Add(t,1,r); }
+        { int r=g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.Absolute,38)); var l=new Label { Text=label,AutoSize=true,Anchor=AnchorStyles.Left,TextAlign=ContentAlignment.MiddleLeft }; var t=new ArcaneTextBox { Text=read(),Width=label.EndsWith("address")?220:96,Anchor=AnchorStyles.Left,BackColor=Color.FromArgb(15,18,23),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle }; t.TextChanged+=delegate { write(t.Text); }; g.Controls.Add(l,0,r);g.Controls.Add(t,1,r); }
         void AddCheckSetting(TableLayoutPanel g,string label,Func<bool> read,Action<bool> write)
         { int r=g.RowCount++;g.RowStyles.Add(new RowStyle(SizeType.Absolute,34));var c=new CheckBox { Text=label,Checked=read(),AutoSize=true,ForeColor=ForeColor };c.CheckedChanged+=delegate { write(c.Checked); };g.Controls.Add(c,0,r);g.SetColumnSpan(c,2); }
         int ParsePort(string x,int d) { int n; return Int32.TryParse(x,out n)&&n>0&&n<65536?n:d; }

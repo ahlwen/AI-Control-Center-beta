@@ -30,6 +30,34 @@ try{
     $form.Size=$form.MinimumSize;Pump
     foreach($page in $tabs.TabPages){$tabs.SelectedTab=$page;Pump}
     $tabs.SelectedIndex=4;Pump;Snapshot $form 'Settings'
+    $updates=$tabs.TabPages | Where-Object Text -eq 'Updates'
+    if(!$updates){throw 'Updates tab missing'}
+    $tabs.SelectedTab=$updates;Pump
+    $check=$type.GetField('checkUpdate',$hidden).GetValue($form)
+    $install=$type.GetField('applyUpdate',$hidden).GetValue($form)
+    $download=$type.GetField('getUpdate',$hidden).GetValue($form)
+    $status=$type.GetField('appUpdateStatus',$hidden).GetValue($form)
+    if(!$updates.Contains($check) -or !$check.Enabled -or $install.Enabled -or $download.Enabled){throw 'Invalid initial updater controls'}
+    function Descendants($parent){foreach($child in $parent.Controls){$child;Descendants $child}}
+    $mode=Descendants $updates | Where-Object AccessibleName -eq 'Update preference'
+    $mode.SelectedIndex=1;Pump
+    if(([xml][IO.File]::ReadAllText($config)).AppSettings.UpdateMode -ne 'Notify'){throw 'Update preference did not persist'}
+    $check.PerformClick();Pump
+    if($status.Text -notmatch 'Checking GitHub|No newer|Available|timed out|connection|request|error|resolve|sending'){throw "Unexpected check status: $($status.Text)"}
+    Snapshot $form 'Updates'
+    $form.WindowState='Maximized';Pump
+    $tabs.SelectedIndex=4;Pump
+    $fields=@(Descendants $tabs.SelectedTab | Where-Object {$_ -is [Windows.Forms.TextBox]})
+    if(!$fields.Count -or ($fields | Where-Object Width -gt 330)){throw 'Unexpected settings field width'}
+    $save=Descendants $tabs.SelectedTab | Where-Object Text -eq 'Save Settings'
+    if(!$save.Visible -or !$tabs.SelectedTab.ClientRectangle.Contains($tabs.SelectedTab.PointToClient($save.PointToScreen([Drawing.Point]::Empty)))){throw 'Save button inaccessible'}
+    $form.WindowState='Normal';Pump
+    Write-Output 'PASS relocated updater, check action, preference persistence, disabled actions and maximized Settings'
+    $credits=$tabs.TabPages | Where-Object Text -eq 'Credits'
+    $tabs.SelectedTab=$credits;Pump
+    $names=@(Descendants $credits | ForEach-Object Text)
+    if('ahlwen' -notin $names -or 'ChatGPT' -notin $names){throw 'Missing credit'}
+    Snapshot $form 'Credits'
     $actual=$type.GetField('settings',$hidden).GetValue($form)
     $actual.MinimizeToTray=$true
     $form.WindowState='Minimized';Pump
@@ -45,5 +73,5 @@ try{
         foreach($page in $pages.TabPages){$pages.SelectedTab=$page;Pump;if(!$page.Visible){throw 'Setup tab hidden'}}
         $pages.SelectedIndex=0;Pump;Snapshot $setup 'Setup'
     }finally{$setup.Dispose()}
-    Write-Output 'PASS native WinForms startup, six main tabs, four setup tabs, minimum-size resize and control captures'
+    Write-Output 'PASS native WinForms startup, eight main tabs, four setup tabs, minimum-size resize and control captures'
 }finally{$form.Dispose()}
