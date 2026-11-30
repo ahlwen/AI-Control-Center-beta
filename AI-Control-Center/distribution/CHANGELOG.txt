@@ -1,3 +1,11 @@
+v1.6.0 — Arcane Workshop
+
+- Added the supplied lantern artwork, embedded as a compact JPEG alongside the existing multi-resolution application icon. The full-resolution original PNG is included in the source.
+- Added a cached, proportional workshop backdrop, dark tabs and logs, semantic action buttons, checked inclusion switches, status colors and live CPU, RAM and VRAM meters.
+- Applied the palette throughout the service, VPN, maintenance and setup interfaces. Standard Windows file and message dialogs retain native behavior.
+- Settings includes an artwork switch, intensity from 0 to 100 percent, and Restore defaults. Save Settings persists the choices. The default is enabled at 35 percent.
+- Retains the existing production settings location and single-instance lock.
+
 v1.5.2 - Branding update
 
 A distinctive fantasy-inspired lantern and gear now identify AI Control Center in Explorer, the taskbar, the tray, and setup windows. The icon is embedded in the executable.

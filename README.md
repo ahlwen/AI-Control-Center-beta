@@ -16,7 +16,7 @@ Originally developed as a personal utility to eliminate the inconvenience of man
 
 [Download AI Control Center — Windows x64](https://github.com/ahlwen/AI-Control-Center-beta/releases)
 
-**Release candidate:** v1.5.2 — fantasy-inspired application branding
+**Current release:** [v1.6.0 — Arcane Workshop](https://github.com/ahlwen/AI-Control-Center-beta/releases/tag/v1.6.0)
 
 ## Supported Services
 
@@ -114,10 +114,10 @@ Built out of a desire to make local AI just a little less complicated.
 
 ### Main Dashboard
 
-<img width="1000" alt="Dashboard" src="https://github.com/user-attachments/assets/7f4353dd-2279-42f1-a367-231c1a677ff5" />
+<img width="1000" alt="Dashboard" src="AI-Control-Center/docs/screenshots/dashboard.png" />
 
 ### First-Time Setup
 
-<img width="850" alt="Setup" src="https://github.com/user-attachments/assets/a3d34c07-c821-4bfc-93d1-282289171364" />
+<img width="850" alt="Setup" src="AI-Control-Center/docs/screenshots/setup.png" />
 
 ![Downloads](https://img.shields.io/github/downloads/ahlwen/AI-Control-Center-beta/total)

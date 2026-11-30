@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -57,10 +57,10 @@ namespace AIControlCenter
             for(int i=0;i<serviceKeys.Length;i++)
             {
                 string key=serviceKeys[i];
-                var box=new CheckBox{Text=names[i],Appearance=Appearance.Button,FlatStyle=FlatStyle.Flat,
+                var box=new ArcaneToggle{Text=names[i],Appearance=Appearance.Normal,FlatStyle=FlatStyle.Flat,
                     Checked=initial[i],TextAlign=ContentAlignment.MiddleCenter,Width=98,Height=30,Margin=new Padding(0,0,8,0),
                     BackColor=Color.FromArgb(50,55,65),ForeColor=Color.White,AccessibleName="Include "+names[i]+" in Start All"};
-                box.FlatAppearance.CheckedBackColor=Color.FromArgb(36,129,91);
+                box.FlatAppearance.CheckedBackColor=ArcaneTheme.Selection;
                 switches.Add(key,box);strip.Controls.Add(box);
                 box.CheckedChanged+=delegate {
                     if(restoringSwitch)return;
