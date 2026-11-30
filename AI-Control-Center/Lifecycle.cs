@@ -325,6 +325,7 @@ namespace AIControlCenter
             if(settings.MinimizeToTray && !explicitExit && e.CloseReason==CloseReason.UserClosing) { Hide(); return; }
             explicitExit=false;
             if(busy) { MessageBox.Show(this,"A service operation is in progress. Close again when it finishes.",Text); return; }
+            if(e.CloseReason==CloseReason.UserClosing && TryUpdateExit())return;
             if(settings.StopOnExit && !ConfirmStop("managed servers on exit")) return;
             exitRequested=true;
             ControlsForState();

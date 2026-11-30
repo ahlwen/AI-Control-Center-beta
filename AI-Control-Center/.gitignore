@@ -24,3 +24,9 @@ settings.xml*
 .env.*
 *.pfx
 *.pem
+
+# Portable update transactions and preview profiles
+.acc-update/
+.acc-preview/
+workflows.xml*
+release-assets/
