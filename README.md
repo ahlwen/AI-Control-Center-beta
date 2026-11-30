@@ -30,6 +30,27 @@ Organize your built-in services and local Windows applications into named startu
 
 **Current release:** [v1.8.1 - Interface Refinements](https://github.com/ahlwen/AI-Control-Center-beta/releases/tag/v1.8.1)
 
+## Recommended Installation Location
+
+For automatic updates to work securely, install AI Control Center in a private directory accessible to your Windows user account.
+
+Recommended location:
+
+`%LOCALAPPDATA%\AIControlCenter`
+
+If the updater reports **"Other accounts have write access"**, your installation directory does not meet its security requirements.
+
+To resolve this:
+
+1. Exit AI Control Center completely.
+2. Move the application and its configuration files into a private installation directory.
+3. Launch AI Control Center from the new location.
+4. Retry the update.
+
+Alternatively, you can manually install updates using the ZIP provided on the GitHub Releases page.
+
+This security safeguard is intentional and helps protect the application against unauthorized executable modifications.
+
 ## Supported Services
 
 | Service | Function |
