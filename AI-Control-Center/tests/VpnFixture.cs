@@ -12,7 +12,7 @@ class VpnFixture
         if(cmd=="status --json --peers=false")
         {
             if(mode=="Denied"){Console.Error.WriteLine("Access is denied.");return 1;}
-            Console.WriteLine("{\"BackendState\":\""+mode+"\",\"TailscaleIPs\":[\"fd7a:115c::11\",\"100.64.10.11\"]}");
+            Console.WriteLine("{\"BackendState\":\""+mode+"\",\"TailscaleIPs\":[\"2001:db8::11\",\"192.0.2.11\"]}");
             return mode=="Running"?0:1;
         }
         if(cmd!="up" && cmd!="down") return 2;

@@ -13,7 +13,7 @@
     <OutputPath>publish\</OutputPath>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="System" /><Reference Include="System.ServiceProcess" /><Reference Include="System.Runtime.Serialization" />
+    <Reference Include="Microsoft.CSharp" /><Reference Include="System" /><Reference Include="System.ServiceProcess" /><Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.Core" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Management" />
@@ -22,7 +22,7 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="ArcaneTheme.cs" /><Compile Include="Workshop.cs" /><Compile Include="Safety.cs" /><Compile Include="WindowsForChrome.cs" /><Compile Include="Tailscale.cs" /><Compile Include="Dashboard.cs" /><Compile Include="VpnDesktop.cs" /><Compile Include="Installations.cs" /><Compile Include="Setup.cs" /><Compile Include="Desktop.cs" /><Compile Include="Maintenance.cs" /><Compile Include="Identity.cs" /><Compile Include="Lifecycle.cs" /><Compile Include="AIControlCenter.cs" />
+    <Compile Include="ArcaneTheme.cs" /><Compile Include="Workshop.cs" /><Compile Include="Workflows.cs" /><Compile Include="WorkflowRuntime.cs" /><Compile Include="WorkflowEditor.cs" /><Compile Include="WorkflowUI.cs" /><Compile Include="Safety.cs" /><Compile Include="WindowsForChrome.cs" /><Compile Include="Tailscale.cs" /><Compile Include="Dashboard.cs" /><Compile Include="VpnDesktop.cs" /><Compile Include="Installations.cs" /><Compile Include="Setup.cs" /><Compile Include="Desktop.cs" /><Compile Include="Maintenance.cs" /><Compile Include="Identity.cs" /><Compile Include="Lifecycle.cs" /><Compile Include="AIControlCenter.cs" />
     <None Include="AIControlCenter.exe.config" />
     <EmbeddedResource Include="assets\branding\arcane-workshop.jpg"><LogicalName>ArcaneWorkshop.jpg</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="assets\branding\ai-control-center.ico"><LogicalName>AIControlCenter.ico</LogicalName></EmbeddedResource>

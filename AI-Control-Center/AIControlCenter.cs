@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -14,9 +14,9 @@ using System.Windows.Forms;
 using System.Xml.Serialization;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Integration")]
-[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.6.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.7.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
 namespace AIControlCenter
 {
     internal static class Branding
@@ -87,7 +87,7 @@ namespace AIControlCenter
         internal MainForm(string configPath)
         {
             if(configPath!=null) settingsPath=configPath;
-            fresh=!File.Exists(settingsPath); settings = LoadSettings(); LocateVpn=ConfiguredVpn;
+            fresh=!File.Exists(settingsPath); settings = LoadSettings(); workflows=Workflows.Load(WorkflowPath,settings); LocateVpn=ConfiguredVpn;
             Icon = Branding.ApplicationIcon;
             Text = ReleaseTitle; MinimumSize = new Size(930, 660); Size = new Size(1080, 780);
             AutoScaleMode=AutoScaleMode.Font; StartPosition = FormStartPosition.CenterScreen; BackColor = ArcaneTheme.Background; ForeColor = ArcaneTheme.Text;
@@ -145,8 +145,8 @@ namespace AIControlCenter
             Button openC=MakeButton("Open ComfyUI",ButtonRole.Secondary,135); openC.Click+=delegate { OpenFrontend(services["comfy"]); }; actions.Controls.Add(openC);
             Button settingsButton=MakeButton("Settings",ButtonRole.Neutral,100); settingsButton.Click+=delegate { tabs.SelectedIndex=4; }; actions.Controls.Add(settingsButton); root.Controls.Add(actions,0,1);
             tabs.Dock=DockStyle.Fill; tabs.Appearance=TabAppearance.Normal; AddDashboard(root); root.Controls.Add(tabs,0,3);
-            AddServiceTab(services["ollama"]); AddServiceTab(services["comfy"]); AddServiceTab(services["tavern"]); AddVpnTab(); AddSettingsTab();
-            tray.Icon=Branding.ApplicationIcon; tray.Text="AI Control Center — Arcane Workshop"; tray.Visible=true; var menu=new ContextMenuStrip {Renderer=new ToolStripProfessionalRenderer(new ArcaneMenuPalette()),ForeColor=ArcaneTheme.Text,BackColor=ArcaneTheme.Panel}; menu.Items.Add("Show",null,delegate { Show(); WindowState=FormWindowState.Normal; Activate(); }); menu.Items.Add("Exit",null,delegate { explicitExit=true; Close(); }); tray.ContextMenuStrip=menu; tray.DoubleClick+=delegate { Show(); WindowState=FormWindowState.Normal; Activate(); };
+            AddServiceTab(services["ollama"]); AddServiceTab(services["comfy"]); AddServiceTab(services["tavern"]); AddVpnTab(); AddSettingsTab(); AddApplicationsTab();
+            tray.Icon=Branding.ApplicationIcon; tray.Text="AI Control Center — Arcane Workshop"; tray.Visible=true; var menu=ArcaneTheme.CreateMenu(); menu.Items.Add("Show",null,delegate { Show(); WindowState=FormWindowState.Normal; Activate(); }); menu.Items.Add("Exit",null,delegate { explicitExit=true; Close(); }); tray.ContextMenuStrip=menu; tray.DoubleClick+=delegate { Show(); WindowState=FormWindowState.Normal; Activate(); };
         }
         Button MakeButton(string text,ButtonRole role,int width)
         {
@@ -229,7 +229,7 @@ namespace AIControlCenter
                     switches["tavern"].Checked=settings.IncludeTavern;switches["comfy"].Checked=settings.IncludeComfy;
                     switches["ollama"].Checked=settings.IncludeOllama;switches["tailscale"].Checked=settings.IncludeTailscale;
                 }finally{restoringSwitch=false;}
-                ControlsForState();return true;
+                var next=workflows.Copy();foreach(var item in switches){if(!item.Value.Checked)next.Active.Members.Remove(item.Key);else if(!next.Active.Members.Contains(item.Key))next.Active.Members.Add(item.Key);}SaveWorkflows(next);ControlsForState();return true;
             }
         }
         void SetState(Service s,State state,string detail)
@@ -242,5 +242,5 @@ namespace AIControlCenter
         void OpenUrl(string url) { try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception ex){MessageBox.Show("Could not open browser: "+ex.Message,"AI Control Center",MessageBoxButtons.OK,MessageBoxIcon.Error);} }
     }
     static class Program
-    { [STAThread] static void Main(){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);bool first; using(var gate=new Mutex(true,@"Local\AIControlCenter-v1.1",out first)) { if(first) {try {Application.Run(new MainForm());}catch(InvalidDataException ex){MessageBox.Show(ex.Message,"AI Control Center settings");}} else MessageBox.Show("AI Control Center is already running."); }} }
+    { [STAThread] static void Main(string[] args){Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);bool first; using(var gate=new Mutex(true,@"Local\AIControlCenter-v1.1",out first)) { if(first) {try {string preview=Array.IndexOf(args,"--preview")>=0 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AIControlCenter-Preview-1.7","settings.xml") : null;Application.Run(new MainForm(preview));}catch(InvalidDataException ex){MessageBox.Show(ex.Message,"AI Control Center settings");}} else MessageBox.Show("AI Control Center is already running."); }} }
 }

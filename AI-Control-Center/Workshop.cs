@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -10,7 +10,7 @@ namespace AIControlCenter
         readonly Label ramLabel=new Label {AutoSize=true};
         readonly ArcanePanel hero=new ArcanePanel();
         readonly ToolTip tips=new ToolTip { BackColor=ArcaneTheme.Panel,ForeColor=ArcaneTheme.Text,OwnerDraw=true };
-        internal const string ReleaseTitle="AI Control Center v1.6.0 — Arcane Workshop";
+        internal const string ReleaseTitle="AI Control Center v1.7.0 — Arcane Workshop";
 
         void BuildWorkshopHeader(TableLayoutPanel root)
         {
@@ -25,7 +25,7 @@ namespace AIControlCenter
             emblem.Disposed+=delegate {emblem.Image.Dispose();}; hero.Controls.Add(emblem);
             var title=new Label {Text="AI Control Center",AutoSize=true,Location=new Point(80,37),
                 Font=new Font("Segoe UI Semibold",20),ForeColor=ArcaneTheme.Text,BackColor=Color.Transparent};
-            var version=new Label {Text="ARCANE WORKSHOP   /   v1.6.0",AutoSize=true,
+            var version=new Label {Text="ARCANE WORKSHOP   /   v1.7.0",AutoSize=true,
                 Location=new Point(83,79),ForeColor=ArcaneTheme.Gold,BackColor=Color.Transparent};
             hero.Controls.Add(title);hero.Controls.Add(version);
             systemMetrics.Location=new Point(22,123);systemMetrics.BackColor=Color.Transparent;hero.Controls.Add(systemMetrics);

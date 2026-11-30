@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -66,7 +66,7 @@ namespace AIControlCenter
                     if(restoringSwitch)return;
                     try
                     {
-                        WriteSelection(key);
+                        var next=workflows.Copy();next.Active.Members.Remove(key);if(box.Checked)next.Active.Members.Add(key);SaveWorkflows(next);
                         settings.IncludeTavern=switches["tavern"].Checked;
                         settings.IncludeOllama=switches["ollama"].Checked;
                         settings.IncludeComfy=switches["comfy"].Checked;
@@ -80,8 +80,8 @@ namespace AIControlCenter
                     ControlsForState();
                 };
             }
-            layout.Controls.Add(strip,0,2);
-            try{if(!fresh)WriteSelection(null);}catch(Exception ex){MessageBox.Show(this,"Could not migrate the Start All preferences. "+ex.Message,Text);}
+            layout.Controls.Add(strip,0,2);AddPresetControls((FlowLayoutPanel)layout.GetControlFromPosition(0,1),strip);
+            try{if(!fresh){if(!File.Exists(WorkflowPath)){if(!File.Exists(settingsPath+".pre-v1.7.bak"))File.Copy(settingsPath,settingsPath+".pre-v1.7.bak");WriteSelection(null);workflows.Save(WorkflowPath);}}}catch(Exception ex){MessageBox.Show(this,"Could not migrate the Start All preferences. "+ex.Message,Text);}
         }
     }
 }

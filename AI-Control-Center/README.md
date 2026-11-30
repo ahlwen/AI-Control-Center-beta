@@ -8,7 +8,7 @@ A Windows x64 desktop dashboard for SillyTavern, Ollama, ComfyUI, and Tailscale.
 
 ## Install on Windows 11 x64
 
-1. Locate the Windows x64 distribution ZIP in your [v1.6.0 release](https://github.com/ahlwen/AI-Control-Center-beta/releases/tag/v1.6.0).
+1. Download the Windows x64 package from GitHub Releases, or use the ZIP supplied for development testing.
 2. Right-click the ZIP, choose **Extract All**, and open the extracted folder. Keep the executable and its adjacent configuration file together.
 3. Run **AIControlCenter.exe**. The app uses the Windows .NET Framework 4.8 runtime and runs under your Windows account. Install separately whichever managed services you intend to use.
 4. In first-time setup, choose **Scan for Installations**. For a portable or unusual location, choose **Scan drive / folder** and select its parent folder. Review the candidates, or use **Browse** to supply paths manually.
@@ -80,3 +80,21 @@ The Windows executable is unsigned. Verify the downloaded ZIP with
 Get-FileHash -Algorithm SHA256 and compare it to a checksum obtained through
 a trusted channel. Microsoft services the .NET Framework through Windows.
 See SECURITY-AUDIT.md in the source release for findings and test limits.
+
+## Startup presets and custom applications
+
+Choose a preset beside **Start All**. The four dashboard switches edit its built-in service membership. **Manage presets** creates, duplicates, renames or removes presets. In the editor, check applications in the order you want them launched and use **Move up** or **Move down** to rearrange them. The last active preset is restored on startup. **Select default** switches to the designated default. Deleting the active preset selects the default, or the first remaining preset if you removed the default. Switching presets never stops an application. Startup automation configured in Settings stays independent of the selector.
+
+Open **Applications → Register** to pick a local executable or a BAT or CMD script. Browse can import a local Windows shortcut to one of these targets. Review its resolved working directory and arguments under **Show advanced options**. Changes to the shortcut after import require reimporting it. Saving the registration does not launch it. Add it to a preset in **Manage presets** or use its individual Start button. Removing a registration removes it from all presets.
+
+An ordinary EXE uses process monitoring and exact executable-path detection by default. Advanced options include an explicit child executable, port, combined process and port, optional loopback HTTP health path, readiness timeout, delay after a custom preset launch, and graceful shutdown. Port-only mode reports listener availability. Combined mode requires the configured executable to own the port. Health probes stay on loopback and do not follow redirects. A delay spaces launches and does not guarantee readiness of a dependent application.
+
+Scripts default to **launch only**. An external script or detached child may be impossible to identify. With duplicate protection enabled, the application remembers a sent launch for the current session. Once you confirm the application has exited, use **Reset launch guard**. Configure a distinct child executable and/or port for stronger detection. Executable path alone cannot distinguish two workloads hosted by the same interpreter. An inaccessible or ambiguous process identity blocks launch where identification is required.
+
+**Stop All** keeps its built-in service behavior. It sends a normal close request only to an eligible custom window launched by this controller with shutdown explicitly enabled. Scripts, launch-only tools, known shared runtimes, and external custom processes are excluded. A custom program can decline the request or prompt to save work.
+
+On first use, v1.7 imports the four existing Start All selections into one Default preset. Workflow data is saved atomically to `workflows.xml` beside `settings.xml`. Existing settings are backed up before migration. Both files can be backed up together. Corrupt workflow XML is reported and retained for recovery.
+
+### Personal testing
+
+Extract the ZIP into a new folder. Exit the running Control Center through the tray (review its stop-on-exit preference first). From the extracted folder run `.\AIControlCenter.exe --preview` to use a separate per-user test profile. The normal single-instance lock also applies to preview runs. Keep services unmanaged during first-time setup and register a harmless local application for your first test. The preview profile isolates preferences. Starting or stopping a configured service still acts on the real machine.

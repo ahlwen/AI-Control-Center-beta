@@ -24,14 +24,17 @@ class HarnessForm:MainForm
     }
     protected override Task<bool> Ready(string key,string url)
     {
+        if(key=="custom" && WorkflowPort>0)return Task.FromResult(WorkflowHealthy);
         if(!substitute) return base.Ready(key,url);
         // Restricted-host transport: fixtures register only after successfully binding.
         if(key=="ollama" && File.Exists(Path.Combine(folder,"ollama.exit")))
             File.WriteAllText(Path.Combine(folder,"release"),"");
         return Task.FromResult(File.Exists(Path.Combine(folder,new Uri(url).Port+".pid")));
     }
+    internal int WorkflowPort, WorkflowPid;internal bool WorkflowHealthy;
     public int[] Probe(int port) { return ListenerIds(port); }
     protected override int[] ListenerIds(int port) {
+        if(port==WorkflowPort && WorkflowPort>0)return WorkflowPid==0?new int[0]:new[]{WorkflowPid};
         if(!substitute) return base.ListenerIds(port);
         string file=Path.Combine(folder,port+".pid");
         if(!File.Exists(file)) return new int[0];
@@ -203,7 +206,7 @@ partial class Integration
         await Call("StartGroup",false);
         typeof(MainForm).GetMethod("SaveSettings",Hidden).Invoke(form,null);
         Check(File.ReadAllText(Path.Combine(dir,"settings.xml")).Contains("<StopOnExit>true</StopOnExit>"),"saved v1 setting name retained");
-        await SecurityChecks();
+        await WorkflowChecks();await SecurityChecks();
         await Features();
         await Portability();
         var config=(AppSettings)Field("settings");
@@ -213,7 +216,7 @@ partial class Integration
         File.WriteAllText(stateFile,"Running");
         await Call("RefreshStates");
         Check(((Button)Field("vpnStop")).Enabled && !((Button)Field("vpnStart")).Enabled && ((Button)Field("copyRemote")).Enabled,"external VPN connection detected");
-        Check(form.RemoteUrl()=="http://100.64.10.11:"+Port("tavern")+"/","remote URL uses self IPv4 and configured port");
+        Check(form.RemoteUrl()=="http://192.0.2.11:"+Port("tavern")+"/","remote URL uses self IPv4 and configured port");
         foreach(string state in new[]{"NeedsLogin","NeedsMachineAuth","Denied","Starting"})
         {
             File.WriteAllText(stateFile,state); await Call("RefreshStates");
