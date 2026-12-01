@@ -1,0 +1,53 @@
+﻿# Changelog
+
+## v1.9.0 - Personalization Update
+
+- Added a shared theme engine with Arcane Workshop, Orbital Command, Cozy Cottage, Midnight and Daylight.
+- Customize colors, import artwork and share portable themes from Settings > Appearance.
+- Theme imports validate package contents, image dimensions and color values. Missing or damaged selected themes fall back to Arcane Workshop.
+
+## v1.8.1 - Interface Refinements
+
+- Grouped preset controls and separated frontend shortcuts.
+- Moved application and service maintenance into Updates, reorganized Settings, and added a Credits tab.
+- Preserves existing profiles, presets and opt-in automatic update behavior.
+
+## v1.8.0 - Automatic Updates
+
+- Added public GitHub stable-release checks, release notes, download progress and four update preferences. Manual checking is the default.
+- Added a short-lived Windows update helper with package verification, atomic executable replacement, backup, startup confirmation and rollback. Update exits preserve running services.
+- Added isolated Windows upgrade and failure fixtures, a maintainer packaging command and a manual build-only GitHub Actions workflow.
+
+## v1.7.0 - Workflow Management
+
+Community feedback inspired named startup presets and a generic launcher for local applications. The Arcane Workshop dashboard retains its existing service controls and adds a compact preset selector, ordered membership, a default preset, and an Applications tab. Custom registrations support process, port, combined, HTTP-assisted and launch-only monitoring. Existing Start All selections migrate automatically. Use the optional `--preview` argument for an isolated test profile.
+
+
+## v1.6.0 — Arcane Workshop
+
+- Added the supplied lantern artwork, embedded as a compact JPEG alongside the existing multi-resolution application icon. The full-resolution original PNG is included in the source.
+- Added a cached, proportional workshop backdrop, dark tabs and logs, semantic action buttons, checked inclusion switches, status colors and live CPU, RAM and VRAM meters.
+- Applied the palette throughout the service, VPN, maintenance and setup interfaces. Standard Windows file and message dialogs retain native behavior.
+- Settings includes an artwork switch, intensity from 0 to 100 percent, and Restore defaults. Save Settings persists the choices. The default is enabled at 35 percent.
+- Retains the existing production settings location and single-instance lock.
+
+
+## v1.5.2 — Branding update
+
+A distinctive fantasy-inspired lantern and gear now identify AI Control Center in Explorer, the taskbar, the tray, and setup windows. The icon is embedded in the executable.
+
+## v1.5.1 — Security and reliability update
+
+- Resolve monitoring and maintenance helpers by installed location. Verify local program paths, script resolution, Node identity, and executable types.
+- Reject malformed or oversized settings and invalid ports. Limit scan size and skip linked paths. Retain existing preferences and the dashboard layout.
+- Restrict Git configuration, protocols, hooks and remotes. Open Stability Matrix manually. Keep VPN addresses out of the connection history.
+- Remove broadcast console shutdown, bound diagnostics, and keep incomplete ZIP files out of the final release path.
+
+
+## v1.5 — First public GitHub release
+
+- Discover existing service installations, review multiple matches, and scan a selected drive or folder. Scans support cancellation.
+- Configure service paths, working directories, launch arguments, and applicable ports through first-time setup or Settings.
+- Choose which services to manage. Missing installations can be skipped while the remaining services continue to operate.
+- Retain existing per-user settings and dashboard Start All selections when upgrading.
+- Distribute the compiled Windows x64 application separately from its source. Both packages include the MIT license.
