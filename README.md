@@ -1,109 +1,156 @@
-﻿# AI Control Center v1.9.0 - Personalization Update
+**AI-Assisted Development Disclaimer**
 
-<img src="assets/branding/ai-control-center-original.png" alt="AI Control Center lantern and gear emblem" width="96" height="96">
+AI Control Center was developed using ChatGPT with my guidance, feedback, and hands-on testing. I am not a professional programmer. This project was originally created for personal use and is being shared freely with the community. Bugs and compatibility issues may exist. Anyone interested in improving, modifying, or continuing development is welcome to do so under the MIT license. This application has undergone functional testing but has not received an independent security audit. Users are encouraged to review the source code before use. Contributions, security reviews, and improvements from experienced developers are welcome.
 
-A Windows x64 desktop dashboard for SillyTavern, Ollama, ComfyUI, and Tailscale. Start the services you need for a session, see when their endpoints are ready, and open their interfaces from one window.
+# AI Control Center
 
-![Arcane Workshop dashboard](docs/screenshots/dashboard.png)
+<img src="AI-Control-Center/assets/branding/ai-control-center-original.png" alt="AI Control Center lantern and gear emblem" width="96" height="96">
 
-## Personalization
+**A lightweight Windows dashboard for managing your local AI environment.**
 
-Choose a theme in **Settings → Appearance**. Customize colors, header and background artwork, sizing, position and opacity. Use **Manage themes** to import or export a portable theme with its artwork. Existing configurations open in Arcane Workshop with their saved artwork preferences. See the [theme guide](THEMES.md).
+AI Control Center simplifies the process of running multiple local AI services by bringing them together into a single, easy-to-use application.
 
-## Install on Windows 11 x64
+Originally developed as a personal utility to eliminate the inconvenience of manually launching and managing multiple AI services, it is now available to the community as a free, open-source application.
 
-1. Download the Windows x64 package from GitHub Releases, or use the ZIP supplied for development testing.
-2. Right-click the ZIP, choose **Extract All**, and open the extracted folder. Keep the executable and its adjacent configuration file together.
-3. Run **AIControlCenter.exe**. The app uses the Windows .NET Framework 4.8 runtime and runs under your Windows account. Install separately whichever managed services you intend to use.
-4. In first-time setup, choose **Scan for Installations**. For a portable or unusual location, choose **Scan drive / folder** and select its parent folder. Review the candidates, or use **Browse** to supply paths manually.
-5. Enable **Manage** for each service you want, select your **Include in Start All** preferences, and choose **Finish setup**. You can revisit these choices in **Settings**.
+## Interface refinements in v1.8.1
 
-![First-time setup with service tabs, scan controls, path fields and Start All preference](docs/screenshots/setup.png)
+The dashboard groups startup presets with service controls. The Updates tab brings application and service updates together, Settings keeps Save Settings visible, and Credits recognizes ahlwen and ChatGPT.
 
-## Use the dashboard
+## Automatic Updates in v1.8.0
 
-**Start All** launches available, selected services. By default SillyTavern, Ollama, and Tailscale are selected. ComfyUI is available for manual startup. Changing a selection only saves a preference. **Stop All** acts on managed services regardless of their Start All selection. Stopping an AI server can interrupt a generation. Disconnecting Tailscale interrupts remote access.
+Version 1.8.0 introduced stable-release notifications and verified portable updates. See the [update and recovery guide](AI-Control-Center/docs/automatic-updates.md).
 
-The service tabs show readiness, individual controls, and logs. The controller checks the listening port and process identity before stopping an externally launched AI server. Open SillyTavern or ComfyUI in Chrome application mode or the default browser. The Tailscale tab exposes connection controls and a copyable remote SillyTavern URL. Remote access requires the service and your network to already allow it.
+## Workflow Management in v1.7.0
 
-**Settings** includes startup and exit behavior, tray preferences, ports, service paths and timeouts. The Updates tab checks individual supported installations and asks for confirmation before applying an update. Availability depends on how each service was installed.
+Organize your built-in services and local Windows applications into named startup presets. See the [workflow and registration guide](AI-Control-Center/README.md#startup-presets-and-custom-applications) for migration, monitoring modes and preview testing.
 
-## Upgrade from v1.5.2
+## Download
 
-Exit the previous version through its tray menu and extract the Windows x64 ZIP. Keep AIControlCenter.exe and AIControlCenter.exe.config together. Existing production preferences load from %LOCALAPPDATA%\AIControlCenter\settings.xml. Appearance defaults to enabled at 35% intensity.
+[Download AI Control Center — Windows x64](https://github.com/ahlwen/AI-Control-Center-beta/releases)
 
-## Build, test, and package
+**Current release:** [v1.8.1 - Interface Refinements](https://github.com/ahlwen/AI-Control-Center-beta/releases/tag/v1.8.1)
 
-Use 64-bit Windows PowerShell from the repository root. The build script uses the .NET Framework C# compiler and writes to `publish`. The fixture tests also need Node.js and Git on PATH.
+## Recommended Installation Location
 
-```powershell
-.\Build-Windows.ps1
-.\tests\Run-Windows.ps1
-.\Package-Public.ps1 -Destination ..\ArcaneWorkshop-Windows-x64.zip
-```
+For automatic updates to work securely, install AI Control Center in a private directory accessible to your Windows user account.
 
-Choose a new destination for the ZIP. The packaging script includes the executable, runtime configuration, end-user README, changelog, and license. The Windows fixture suite covers discovery, setup, service controls, frontend launching, Tailscale, and maintenance. Live VPN changes, real third-party upgrades, and hardware readings require integration testing with those installations.
+Recommended location:
+
+`%LOCALAPPDATA%\AIControlCenter`
+
+If the updater reports **"Other accounts have write access"**, your installation directory does not meet its security requirements.
+
+To resolve this:
+
+1. Exit AI Control Center completely.
+2. Move the application and its configuration files into a private installation directory.
+3. Launch AI Control Center from the new location.
+4. Retry the update.
+
+Alternatively, you can manually install updates using the ZIP provided on the GitHub Releases page.
+
+This security safeguard is intentional and helps protect the application against unauthorized executable modifications.
+
+## Supported Services
+
+| Service | Function |
+|---|---|
+| SillyTavern | AI chat and roleplaying interface |
+| Ollama | Local language model hosting |
+| ComfyUI | AI image generation |
+| Tailscale | Secure remote connectivity |
+
+Services are installed separately. AI Control Center manages your existing installations.
+
+## Features
+
+- **Unified Dashboard** — Monitor and manage your AI services from one interface.
+- **Automatic Installation Discovery** — Scan your computer for supported AI services.
+- **Custom Installation Paths** — Support for standard, portable, and custom installation directories.
+- **Individual Service Controls** — Start and stop services independently.
+- **Customizable Start All** — Choose which services launch together using individual dashboard toggles.
+- **Stop All** — Shut down all managed services.
+- **External Process Detection** — Detect supported services started outside AI Control Center.
+- **Tailscale Integration** — Launch, connect, disconnect, and monitor Tailscale.
+- **Remote Access** — Easily copy your remote SillyTavern address for use on other devices.
+- **System Tray Integration** — Keep the application accessible without cluttering your desktop.
+- **Service Logging** — Monitor service output and troubleshoot startup problems.
+- **Persistent Settings** — Automatically retain your configuration and preferences.
+- **Guided First-Time Setup** — Quickly configure your environment on a new installation.
+
+## Installation
+
+1. Download the Windows x64 ZIP from the Releases page.
+2. Extract the ZIP to a directory of your choice.
+3. Launch `AIControlCenter.exe`.
+4. Use the automatic installation scanner or manually configure your service paths.
+5. Select which services you want included in Start All.
+
+Keep `AIControlCenter.exe.config` alongside the executable. Use a trusted local folder and run as your normal Windows user. Verify the ZIP checksum before upgrading. The scanner finds installations; enter any custom listening port yourself. Review the [security and compatibility notes](AI-Control-Center/README.md#security-and-compatibility-in-v151).
+
+You do not need to install every supported service. AI Control Center can manage whichever services you have available.
+
+## System Requirements
+
+- Windows 11 x64
+- Required Windows .NET Framework runtime
+- At least one supported AI service installed separately
+
+Hardware requirements for individual AI services depend on their respective applications and models.
+
+## Design Philosophy
+
+AI Control Center is designed to remain lightweight, practical, and unobtrusive.
+
+It is not intended to replace SillyTavern, Ollama, ComfyUI, or Tailscale. Instead, it provides a convenient way to manage these independent applications together.
+
+The goal is simple: spend less time managing your AI environment and more time actually using it.
+
+## Development Status
+
+AI Control Center is currently in public beta.
+
+Version 1.5.1 passed 78 isolated Windows checks. A separate migration test preserved existing settings. The [AI-assisted security review](AI-Control-Center/SECURITY-AUDIT.md) identifies the remaining risks and live scenarios that still require testing.
+
+Testing across additional Windows installations is ongoing. Some live service operations and hardware-specific behaviors have not yet been independently verified.
+
+## Feedback and Bug Reports
+
+Feedback, suggestions, and bug reports are welcome.
+
+When reporting an issue, please include:
+
+- AI Control Center version
+- Windows version
+- Affected service
+- Description of the problem
+- Steps to reproduce the issue
+- Relevant screenshots or logs, with personal information removed
+
+Please use the repository's Issues section.
 
 ## License
 
-The controller, tests, documentation, and application screenshots are released under the [MIT License](LICENSE). See the [third-party review](docs/third-party.md) for the scope of the release.
+AI Control Center is free and open-source software released under the MIT License.
 
+## Disclaimer
 
-## Security and compatibility in v1.5.1
+AI Control Center is an independent project and is not officially affiliated with SillyTavern, Ollama, ComfyUI, or Tailscale.
 
-Run as your normal Windows user. Keep the extracted application and each
-managed installation in a location writable only by people you trust.
-Scanning checks installation layout. It does not authenticate publishers.
-Review the complete path, launch arguments, working directory and actual port
-before enabling a service or automatic startup. A settings file can select
-programs to execute as your user. Do not import settings from untrusted sources.
-Service output is visible in the local UI and may contain private information.
+All third-party applications remain subject to their respective licenses and terms.
 
-Use a local fixed or removable drive. Network paths and paths through junctions
-or symbolic links are unsupported for managed programs. Use the actual local
-target. A custom Tailscale path must be selected explicitly if it is outside
-the standard locations. A Node listener must match the resolved Node executable
-on PATH and the configured server script. If the verified path differs, stop
-the service in its own interface. Headless services can require targeted force
-termination, which can interrupt writes or active generation.
+---
 
-The scan finds installations; it does not discover custom listening ports.
-Enter a service's actual port under Settings > Configure services. The frontend
-address controls browser navigation. Remote access still depends on the
-service bind address, its authentication, and the existing network policies.
-The controller does not configure those policies.
+Built out of a desire to make local AI just a little less complicated.
 
-Automatic Git maintenance supports conventional standalone HTTPS checkouts.
-Repositories with custom configuration, SSH remotes, or linked worktrees may
-require their own updater. Open Stability Matrix yourself for its managed
-packages. The controller does not authenticate upstream commit signers or
-provide transactional rollback for package, model, or Python environment
-changes. Keep a backup before maintenance. Use trusted update sources.
+## Screenshots
 
-The Windows executable is unsigned. Verify the downloaded ZIP with
-Get-FileHash -Algorithm SHA256 and compare it to a checksum obtained through
-a trusted channel. Microsoft services the .NET Framework through Windows.
-See SECURITY-AUDIT.md in the source release for findings and test limits.
+### Main Dashboard
 
-## Startup presets and custom applications
+<img width="1000" alt="Dashboard" src="AI-Control-Center/docs/screenshots/dashboard.png" />
 
-Choose a preset beside **Start All**. The four dashboard switches edit its built-in service membership. **Manage presets** creates, duplicates, renames or removes presets. In the editor, check applications in the order you want them launched and use **Move up** or **Move down** to rearrange them. The last active preset is restored on startup. **Select default** switches to the designated default. Deleting the active preset selects the default, or the first remaining preset if you removed the default. Switching presets never stops an application. Startup automation configured in Settings stays independent of the selector.
+### First-Time Setup
 
-Open **Applications → Register** to pick a local executable or a BAT or CMD script. Browse can import a local Windows shortcut to one of these targets. Review its resolved working directory and arguments under **Show advanced options**. Changes to the shortcut after import require reimporting it. Saving the registration does not launch it. Add it to a preset in **Manage presets** or use its individual Start button. Removing a registration removes it from all presets.
+<img width="850" alt="Setup" src="AI-Control-Center/docs/screenshots/setup.png" />
 
-An ordinary EXE uses process monitoring and exact executable-path detection by default. Advanced options include an explicit child executable, port, combined process and port, optional loopback HTTP health path, readiness timeout, delay after a custom preset launch, and graceful shutdown. Port-only mode reports listener availability. Combined mode requires the configured executable to own the port. Health probes stay on loopback and do not follow redirects. A delay spaces launches and does not guarantee readiness of a dependent application.
-
-Scripts default to **launch only**. An external script or detached child may be impossible to identify. With duplicate protection enabled, the application remembers a sent launch for the current session. Once you confirm the application has exited, use **Reset launch guard**. Configure a distinct child executable and/or port for stronger detection. Executable path alone cannot distinguish two workloads hosted by the same interpreter. An inaccessible or ambiguous process identity blocks launch where identification is required.
-
-**Stop All** keeps its built-in service behavior. It sends a normal close request only to an eligible custom window launched by this controller with shutdown explicitly enabled. Scripts, launch-only tools, known shared runtimes, and external custom processes are excluded. A custom program can decline the request or prompt to save work.
-
-On first use, v1.7 imports the four existing Start All selections into one Default preset. Workflow data is saved atomically to `workflows.xml` beside `settings.xml`. Existing settings are backed up before migration. Both files can be backed up together. Corrupt workflow XML is reported and retained for recovery.
-
-### Personal testing
-
-Extract the ZIP into a new folder. Exit the running Control Center through the tray (review its stop-on-exit preference first). From the extracted folder run `.\AIControlCenter.exe --preview` to use a separate .acc-preview test profile beside the executable. The normal single-instance lock also applies to preview runs. Keep services unmanaged during first-time setup and register a harmless local application for your first test. The preview profile isolates preferences. Starting or stopping a configured service still acts on the real machine.
-
-
-The Updates tab includes AI Control Center and managed-service updates. Manual checking is the default. Choose notification, automatic download, or opt-in installation on exit. ZIP hashes verify repository-published bytes. Independent publisher signature verification is not enabled. [Update preferences, recovery, security and release guide](docs/automatic-updates.md)
-
-The dashboard groups the active preset with Start All and Stop All. Settings groups configuration by purpose and keeps Save Settings visible while scrolling. The Credits tab recognizes ahlwen (creator) and ChatGPT (code).
+![Downloads](https://img.shields.io/github/downloads/ahlwen/AI-Control-Center-beta/total)
