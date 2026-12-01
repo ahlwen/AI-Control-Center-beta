@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -10,7 +10,7 @@ namespace AIControlCenter
         readonly Label ramLabel=new Label {AutoSize=true};
         readonly ArcanePanel hero=new ArcanePanel();
         readonly ToolTip tips=new ToolTip { BackColor=ArcaneTheme.Panel,ForeColor=ArcaneTheme.Text,OwnerDraw=true };
-        internal const string ReleaseTitle="AI Control Center v1.8.1 - Arcane Workshop";
+        internal const string ReleaseTitle="AI Control Center v1.9.0 - Personalization Update";
 
         void BuildWorkshopHeader(TableLayoutPanel root)
         {
@@ -23,9 +23,9 @@ namespace AIControlCenter
                 Image=null };
             using(var largeIcon=new Icon(Branding.ApplicationIcon,64,64))emblem.Image=largeIcon.ToBitmap();
             emblem.Disposed+=delegate {emblem.Image.Dispose();}; hero.Controls.Add(emblem);
-            var title=new Label {Text="AI Control Center",AutoSize=true,Location=new Point(80,37),
+            var title=new Label {Tag="ThemeTitle",Text="AI Control Center",AutoSize=true,Location=new Point(80,37),
                 Font=new Font("Segoe UI Semibold",20),ForeColor=ArcaneTheme.Text,BackColor=Color.Transparent};
-            var version=new Label {Text="ARCANE WORKSHOP   /   v1.8.1",AutoSize=true,
+            var version=new Label {Name="ThemeCaption",Tag="ThemeHeading",Text="PERSONALIZATION",AutoSize=true,
                 Location=new Point(83,79),ForeColor=ArcaneTheme.Gold,BackColor=Color.Transparent};
             hero.Controls.Add(title);hero.Controls.Add(version);
             systemMetrics.Location=new Point(22,123);systemMetrics.BackColor=Color.Transparent;hero.Controls.Add(systemMetrics);
@@ -48,8 +48,8 @@ namespace AIControlCenter
 
         void AddAppearance(TableLayoutPanel grid)
         {
-            Section(grid,"Appearance");
-            var enabled=new CheckBox {Name="ShowArtwork",Text="Show workshop artwork",AutoSize=true,Checked=settings.ShowArtwork};
+            Section(grid,"Appearance");AddThemeOptions(grid);
+            var enabled=new CheckBox {Name="ShowArtwork",Text="Show artwork",AutoSize=true,Checked=settings.ShowArtwork};
             var level=new NumericUpDown {Name="ArtworkIntensity",Minimum=0,Maximum=100,Increment=5,Width=65,
                 AccessibleName="Background intensity percent",Value=settings.ArtworkIntensity};
             var reset=new ArcaneButton {Name="RestoreAppearance",Text="Restore defaults",AutoSize=true};reset.SetRole(ButtonRole.Neutral);
@@ -59,10 +59,10 @@ namespace AIControlCenter
             grid.Controls.Add(options,0,row);grid.SetColumnSpan(options,2);
             EventHandler refresh=delegate {
                 settings.ShowArtwork=enabled.Checked;settings.ArtworkIntensity=(int)level.Value;
-                level.Enabled=enabled.Checked;hero.SetAppearance(settings.ShowArtwork,settings.ArtworkIntensity);
+                level.Enabled=enabled.Checked;RefreshWallpaper();hero.SetAppearance(settings.ShowArtwork,settings.ArtworkIntensity);
             };
             enabled.CheckedChanged+=refresh;level.ValueChanged+=refresh;level.Enabled=enabled.Checked;
-            reset.Click+=delegate {enabled.Checked=true;level.Value=ArcaneTheme.DefaultIntensity;};
+            reset.Click+=delegate {ActivateTheme(VisualTheme.Builtins[0],true);enabled.Checked=true;level.Value=ArcaneTheme.DefaultIntensity;};
         }
     }
 }

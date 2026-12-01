@@ -1,10 +1,14 @@
-# AI Control Center v1.8.1 - Interface Refinements
+﻿# AI Control Center v1.9.0 - Personalization Update
 
 <img src="assets/branding/ai-control-center-original.png" alt="AI Control Center lantern and gear emblem" width="96" height="96">
 
 A Windows x64 desktop dashboard for SillyTavern, Ollama, ComfyUI, and Tailscale. Start the services you need for a session, see when their endpoints are ready, and open their interfaces from one window.
 
 ![Arcane Workshop dashboard](docs/screenshots/dashboard.png)
+
+## Personalization
+
+Choose a theme in **Settings → Appearance**. Customize colors, header and background artwork, sizing, position and opacity. Use **Manage themes** to import or export a portable theme with its artwork. Existing configurations open in Arcane Workshop with their saved artwork preferences. See the [theme guide](THEMES.md).
 
 ## Install on Windows 11 x64
 

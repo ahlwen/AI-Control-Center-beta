@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -22,12 +22,12 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="ArcaneTheme.cs" /><Compile Include="Workshop.cs" /><Compile Include="ReleaseFeed.cs" /><Compile Include="UpdateInstall.cs" /><Compile Include="UpdatePanel.cs" /><Compile Include="Workflows.cs" /><Compile Include="WorkflowRuntime.cs" /><Compile Include="WorkflowEditor.cs" /><Compile Include="WorkflowUI.cs" /><Compile Include="Safety.cs" /><Compile Include="WindowsForChrome.cs" /><Compile Include="Tailscale.cs" /><Compile Include="Dashboard.cs" /><Compile Include="VpnDesktop.cs" /><Compile Include="Installations.cs" /><Compile Include="Setup.cs" /><Compile Include="Desktop.cs" /><Compile Include="Maintenance.cs" /><Compile Include="Identity.cs" /><Compile Include="Lifecycle.cs" /><Compile Include="AIControlCenter.cs" />
+    <Compile Include="VisualTheme.cs"/> <Compile Include="ThemePainting.cs"/> <Compile Include="Personalization.cs"/> <Compile Include="ThemeEditor.cs"/> <Compile Include="ArcaneTheme.cs" /><Compile Include="Workshop.cs" /><Compile Include="ReleaseFeed.cs" /><Compile Include="UpdateInstall.cs" /><Compile Include="UpdatePanel.cs" /><Compile Include="Workflows.cs" /><Compile Include="WorkflowRuntime.cs" /><Compile Include="WorkflowEditor.cs" /><Compile Include="WorkflowUI.cs" /><Compile Include="Safety.cs" /><Compile Include="WindowsForChrome.cs" /><Compile Include="Tailscale.cs" /><Compile Include="Dashboard.cs" /><Compile Include="VpnDesktop.cs" /><Compile Include="Installations.cs" /><Compile Include="Setup.cs" /><Compile Include="Desktop.cs" /><Compile Include="Maintenance.cs" /><Compile Include="Identity.cs" /><Compile Include="Lifecycle.cs" /><Compile Include="AIControlCenter.cs" />
     <None Include="AIControlCenter.exe.config" />
     <EmbeddedResource Include="assets\branding\arcane-workshop.jpg"><LogicalName>ArcaneWorkshop.jpg</LogicalName></EmbeddedResource>
     <EmbeddedResource Include="assets\branding\ai-control-center.ico"><LogicalName>AIControlCenter.ico</LogicalName></EmbeddedResource>
     <None Include="Build-Windows.ps1" />
-    <None Include="README.md" />
+    <EmbeddedResource Include="assets/branding/orbital.jpg"><LogicalName>orbital.jpg</LogicalName></EmbeddedResource><EmbeddedResource Include="assets/branding/cottage.jpg"><LogicalName>cottage.jpg</LogicalName></EmbeddedResource>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -14,9 +14,9 @@ using System.Windows.Forms;
 using System.Xml.Serialization;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Integration")]
-[assembly: System.Reflection.AssemblyVersion("1.8.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.8.1")]
-[assembly: System.Reflection.AssemblyFileVersion("1.8.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.9.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.9.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.9.0.0")]
 namespace AIControlCenter
 {
     internal static class Branding
@@ -87,11 +87,11 @@ namespace AIControlCenter
         internal MainForm(string configPath)
         {
             if(configPath!=null) settingsPath=configPath;
-            fresh=!File.Exists(settingsPath); settings = LoadSettings(); workflows=Workflows.Load(WorkflowPath,settings); LocateVpn=ConfiguredVpn;
+            fresh=!File.Exists(settingsPath); settings = LoadSettings(); LoadTheme(); workflows=Workflows.Load(WorkflowPath,settings); LocateVpn=ConfiguredVpn;
             Icon = Branding.ApplicationIcon;
             Text = ReleaseTitle; MinimumSize = new Size(930, 660); Size = new Size(1080, 780);
             AutoScaleMode=AutoScaleMode.Font; StartPosition = FormStartPosition.CenterScreen; BackColor = ArcaneTheme.Background; ForeColor = ArcaneTheme.Text;
-            Font = new Font("Segoe UI", 9F); BuildServices(); ApplyServiceSettings(); BuildUI(); ArcaneTheme.Apply(this); ControlsForState();
+            Font = new Font("Segoe UI", 9F); BuildServices(); ApplyServiceSettings(); BuildUI(); ApplySurface(); ControlsForState();
             refreshTimer.Interval=2500;
             refreshTimer.Tick+=async delegate { await Tick(); };
             Shown+=async delegate {
@@ -139,7 +139,7 @@ namespace AIControlCenter
         }
         void BuildUI()
         {
-            var root = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Padding=new Padding(16), BackColor=BackColor };
+            var root = themeRoot = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Padding=new Padding(16), BackColor=BackColor };
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 170)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40)); root.RowStyles.Add(new RowStyle(SizeType.Percent,100)); Controls.Add(root);
             BuildWorkshopHeader(root);
             var toolbar=new TableLayoutPanel {Dock=DockStyle.Fill,RowCount=1,ColumnCount=2,Margin=Padding.Empty,Padding=new Padding(0,6,0,2)};

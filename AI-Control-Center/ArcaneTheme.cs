@@ -11,12 +11,21 @@ namespace AIControlCenter
 
     internal static class ArcaneTheme
     {
-        static Color Hex(string value) { return ColorTranslator.FromHtml("#" + value); }
-        internal static readonly Color Background = Hex("15111F"), Panel = Hex("241C30"),
-            Input = Hex("100D18"), Border = Hex("624A35"), Gold = Hex("D9A441"),
-            Cyan = Hex("42D9E8"), Selection = Hex("A76BEE"), Text = Hex("EDE5F4"),
-            Muted = Hex("B6A8C8"), Success = Hex("43B994"), Warning = Hex("E2B251"),
-            Error = Hex("EF7683"), Inactive = Hex("85768E");
+        internal static VisualTheme Current=VisualTheme.Builtins[0];
+            internal static Color Background {get{return Current.ColorOf("Background");}}
+        internal static Color Panel {get{return Current.ColorOf("Panel");}}
+        internal static Color Input {get{return Current.ColorOf("Input");}}
+        internal static Color Border {get{return Current.ColorOf("Border");}}
+        internal static Color Gold {get{return Current.ColorOf("Accent");}}
+        internal static Color Cyan {get{return Current.ColorOf("Meter");}}
+        internal static Color Selection {get{return Current.ColorOf("Selection");}}
+        internal static Color Text {get{return Current.ColorOf("Text");}}
+        internal static Color Muted {get{return Current.ColorOf("Muted");}}
+        internal static Color Inactive {get{return Current.ColorOf("Disabled");}}
+        internal static bool Light {get{return VisualTheme.Luminance(Panel)>.45;}}
+        internal static Color Success{get{return Light?Color.FromArgb(31,107,73):Color.FromArgb(67,185,148);}}
+        internal static Color Warning{get{return Light?Color.FromArgb(126,77,5):Color.FromArgb(226,178,81);}}
+        internal static Color Error{get{return Light?Color.Firebrick:Color.LightCoral;}}
         internal const int DefaultIntensity = 35;
         internal static Color Mix(Color a, Color b, float amount)
         {
@@ -34,7 +43,7 @@ namespace AIControlCenter
         }
         internal static Label Heading(string text)
         {
-            return new Label { Text=text, AutoSize=true, ForeColor=Gold, Font=new Font("Segoe UI Semibold",11) };
+            return new Label { Text=text, Tag="ThemeHeading", AutoSize=true, ForeColor=Gold, Font=new Font("Segoe UI Semibold",11) };
         }
         internal static ContextMenuStrip CreateMenu()
         {
@@ -46,22 +55,28 @@ namespace AIControlCenter
         internal static void Apply(Control control)
         {
             if (control is Form) { control.BackColor=Background; control.ForeColor=Text; }
+            else if(control is ArcaneButton){var button=(ArcaneButton)control;button.SetRole(button.Role);}
+            else if(control is GroupBox){control.ForeColor=Text;control.BackColor=Panel;}
+            else if(control is ArcanePanel){control.BackColor=Background;}
+            else if(control is Panel && !(control is TabPage) && control.BackColor!=Color.Transparent){control.BackColor=control.Parent is Form?Background:Panel;}
             else if (control is TabPage) { ((TabPage)control).UseVisualStyleBackColor=false; control.BackColor=Panel; control.ForeColor=Text; }
             else if (control is TextBoxBase || control is ComboBox || control is NumericUpDown || control is ListBox)
             { control.BackColor=Input; control.ForeColor=Text; }
             else if (control is CheckBox || control is RadioButton)
             { var b=(ButtonBase)control; b.FlatStyle=FlatStyle.Flat; b.ForeColor=Text; b.BackColor=Panel; }
-            else if (control is Label && !(control is ArcaneStatusIndicator))
-            { if(control.ForeColor!=Gold && control.ForeColor!=Text)control.ForeColor=Muted; }
+            else if(control is ArcaneStatusIndicator){control.ForeColor=Status(control.Text);}
+            else if (control is Label)
+            { control.ForeColor=Equals(control.Tag,"ThemeHeading")?Gold:Equals(control.Tag,"ThemeTitle")?Text:Muted; }
             foreach(Control child in control.Controls) Apply(child);
         }
     }
 
     internal sealed class ArcaneButton : Button
     {
+        internal ButtonRole Role;
         internal void SetRole(ButtonRole role)
         {
-            Color accent;
+            Role=role;Color accent;
             switch(role) {
                 case ButtonRole.Primary: accent=ArcaneTheme.Gold; break;
                 case ButtonRole.Secondary: accent=ArcaneTheme.Selection; break;
@@ -70,10 +85,10 @@ namespace AIControlCenter
                 default: accent=ArcaneTheme.Muted; break;
             }
             FlatStyle=FlatStyle.Flat; UseVisualStyleBackColor=false;
-            BackColor=role==ButtonRole.Primary ? accent : ArcaneTheme.Mix(ArcaneTheme.Panel,accent,.16f);
-            ForeColor=role==ButtonRole.Primary ? ArcaneTheme.Input : ArcaneTheme.Text;
+            BackColor=role==ButtonRole.Primary ? accent : (role==ButtonRole.Neutral || role==ButtonRole.Secondary?ArcaneTheme.Current.ColorOf("Button"):ArcaneTheme.Mix(ArcaneTheme.Panel,accent,.16f));
+            ForeColor=role==ButtonRole.Primary ? (VisualTheme.Contrast(Color.Black,accent)>VisualTheme.Contrast(Color.White,accent)?Color.Black:Color.White) : ArcaneTheme.Text;
             FlatAppearance.BorderColor=ArcaneTheme.Mix(ArcaneTheme.Panel,accent,.55f);
-            FlatAppearance.MouseOverBackColor=ArcaneTheme.Mix(BackColor,Color.White,.12f);
+            FlatAppearance.MouseOverBackColor=role==ButtonRole.Primary?ArcaneTheme.Mix(accent,ForeColor,.12f):ArcaneTheme.Current.ColorOf("Hover");
             FlatAppearance.MouseDownBackColor=ArcaneTheme.Mix(BackColor,Color.Black,.18f);
         }
         protected override void OnPaint(PaintEventArgs e)
@@ -82,7 +97,7 @@ namespace AIControlCenter
             if (!Enabled) {
                 e.Graphics.Clear(ArcaneTheme.Panel);
                 ControlPaint.DrawBorder(e.Graphics,ClientRectangle,ArcaneTheme.Border,ButtonBorderStyle.Solid);
-                TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,ArcaneTheme.Muted,
+                TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,ArcaneTheme.Inactive,
                     TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
             }
         }
@@ -153,10 +168,10 @@ namespace AIControlCenter
 
     internal sealed class ArcanePanel : Panel
     {
-        static readonly Lazy<Bitmap> Original=new Lazy<Bitmap>(delegate {
-            using(Stream stream=typeof(ArcanePanel).Assembly.GetManifestResourceStream("ArcaneWorkshop.jpg"))
-            using(Image image=Image.FromStream(stream))return new Bitmap(image);
-        });
+        Bitmap source;
+        internal void Reload(VisualTheme selected){
+            if(source!=null)source.Dispose();source=ThemePainting.ImageFor(selected,true);ClearCache();Invalidate(true);
+        }
         Bitmap cache;
         int intensity=-1;
         internal ArcanePanel(){DoubleBuffered=true;ResizeRedraw=true;BackColor=ArcaneTheme.Background;}
@@ -168,23 +183,14 @@ namespace AIControlCenter
         }
         void ClearCache(){if(cache!=null){cache.Dispose();cache=null;}}
         protected override void OnSizeChanged(EventArgs e){ClearCache();base.OnSizeChanged(e);}
-        protected override void Dispose(bool disposing){if(disposing)ClearCache();base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing){ClearCache();if(source!=null)source.Dispose();}base.Dispose(disposing);}
         protected override void OnPaintBackground(PaintEventArgs e)
         {
             if(intensity<=0 || Width<1 || Height<1){e.Graphics.Clear(ArcaneTheme.Background);return;}
             if(cache==null) {
                 cache=new Bitmap(Width,Height);
                 using(var g=Graphics.FromImage(cache)){
-                    g.Clear(ArcaneTheme.Background);
-                    Bitmap art=Original.Value;
-                    // Use a proportional center crop for the full-width workshop banner.
-                    float scale=Math.Max((float)Width/art.Width,(float)Height/art.Height);
-                    int w=(int)(scale*art.Width),h=(int)(scale*art.Height);
-                    g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-                    using(var attributes=new ImageAttributes()){
-                        var matrix=new ColorMatrix();matrix.Matrix33=intensity/100f;attributes.SetColorMatrix(matrix);
-                        g.DrawImage(art,new Rectangle((Width-w)/2,(Height-h)/2,w,h),0,0,art.Width,art.Height,GraphicsUnit.Pixel,attributes);
-                    }
+                    ThemePainting.Draw(g,ClientRectangle,source,ArcaneTheme.Current,intensity);
                 }
             }
             e.Graphics.DrawImageUnscaled(cache,0,0);

@@ -1,4 +1,10 @@
-# Changelog
+﻿# Changelog
+
+## v1.9.0 - Personalization Update
+
+- Added a shared theme engine with Arcane Workshop, Orbital Command, Cozy Cottage, Midnight and Daylight.
+- Customize colors, import artwork and share portable themes from Settings > Appearance.
+- Theme imports validate package contents, image dimensions and color values. Missing or damaged selected themes fall back to Arcane Workshop.
 
 ## v1.8.1 - Interface Refinements
 
