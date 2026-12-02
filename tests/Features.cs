@@ -67,10 +67,10 @@ partial class Integration
         form.AllowUpdate=false;
         int count=Count("tavern");
         await maintain();
-        Check(await git.Head(local)==plan.Before && Count("tavern")==count && State("tavern")=="Online","declining leaves server and checkout intact");
+        Check(await git.Head(local)==plan.Before && Count("tavern")==count && State("tavern")=="Ready","declining leaves server and checkout intact");
         form.AllowUpdate=true;
         await maintain();
-        Check(await git.Head(local)==plan.Target && Count("tavern")==count+1 && State("tavern")=="Online","approved update restores running fixture");
+        Check(await git.Head(local)==plan.Target && Count("tavern")==count+1 && State("tavern")=="Ready","approved update restores running fixture");
         Check(log.Any(line=>line.Contains("merge --ff-only")) && File.ReadAllText(Path.Combine(local,"data","chat.json"))=="sentinel","progress captured and chat preserved");
         Check((await git.Check("tavern",cfg)).Current,"up-to-date checkout detected");
         File.AppendAllText(Path.Combine(upstream,"server.js"),"\n// next");

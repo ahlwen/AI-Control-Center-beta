@@ -97,13 +97,13 @@ namespace AIControlCenter
         static Process Start(string path,string args){
             return Process.Start(new ProcessStartInfo(path,args){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(path)});
         }
-        internal void Begin(bool preview,bool recovery,bool closeAfter){
+        internal void Begin(bool recovery,bool closeAfter){
             if(!recovery)StageWorker();
             else {
                 try{VerifyWorker();}catch(Exception ex){throw new IOException(ex.Message+" "+ManualRecovery);}
             }
             using(var parent=Process.GetCurrentProcess())
-            using(var worker=Start(Worker,(recovery?"--recover ":"--install ")+parent.Id+" "+parent.StartTime.ToUniversalTime().Ticks+(preview?" preview":" normal")+(closeAfter?" close":""))){}
+            using(var worker=Start(Worker,(recovery?"--recover ":"--install ")+parent.Id+" "+parent.StartTime.ToUniversalTime().Ticks+" normal"+(closeAfter?" close":""))){}
         }
         internal void Apply(PublicRelease release,string candidate,Func<bool> boot){
             var current=AssemblyName.GetAssemblyName(Target).Version;
@@ -159,10 +159,10 @@ namespace AIControlCenter
             if(ReleaseFeed.FileHash(Target)!=hashes[0])throw new IOException("Restored executable failed verification.");
             File.Delete(Journal);
         }
-        internal bool Boot(bool preview,bool closeAfter){
+        internal bool Boot(bool closeAfter){
             string token=Guid.NewGuid().ToString("N");
             using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,Signal(token)))
-            using(var process=Start(Target,(closeAfter?"--update-probe ":"--update-start ")+token+(preview?" --preview":""))){
+            using(var process=Start(Target,(closeAfter?"--update-probe ":"--update-start ")+token)){
                 for(int i=0;i<300;i++){
                     if(process.HasExited)return closeAfter && process.ExitCode==0 && ready.WaitOne(0);
                     if(ready.WaitOne(200)){
@@ -183,7 +183,7 @@ namespace AIControlCenter
                 var install=new UpdateInstall(location.Directory.Parent.FullName);
                 bool recovery=standalone || args[0]=="--recover";
                 install.Prepare(recovery);
-                bool preview=args.Length>=4 && args[3]=="preview";bool closeAfter=args.Length==5 && args[4]=="close";
+                bool closeAfter=args.Length==5 && args[4]=="close";
                 if(!standalone){
                 int pid=int.Parse(args[1]);long birth=long.Parse(args[2]);
                 try{using(var parent=Process.GetProcessById(pid)){
@@ -195,18 +195,18 @@ namespace AIControlCenter
                         if(recovery){
                             if(Present(install.Journal)){install.VerifyWorker();install.Recover();}
                             else if(!Present(install.Target) || ReleaseFeed.FileHash(install.Worker)!=ReleaseFeed.FileHash(install.Target))throw new IOException("No journal confirms this recovery state.");
-                            if(!standalone){using(Start(install.Target,"--update-resume"+(preview?" --preview":""))){}}
+                            if(!standalone){using(Start(install.Target,"--update-resume")){}}
                             return 0;
                         }
                         install.Space();
                         var release=ReleaseFeed.Latest(AssemblyName.GetAssemblyName(install.Target).Version,CancellationToken.None).GetAwaiter().GetResult();
                         if(release==null)throw new IOException("The staged release is no longer offered.");
                         string candidate=Path.Combine(install.Stage,Guid.NewGuid().ToString("N")+".exe");
-                        try{install.Unpack(install.Package,release,candidate);install.Apply(release,candidate,()=>install.Boot(preview,closeAfter));}
+                        try{install.Unpack(install.Package,release,candidate);install.Apply(release,candidate,()=>install.Boot(closeAfter));}
                         finally{if(!File.Exists(install.Journal) && File.Exists(candidate))File.Delete(candidate);}
                     }catch(Exception ex){
                         if(recovery || File.Exists(install.Journal))throw;
-                        if(!closeAfter){using(Start(install.Target,"--update-resume"+(preview?" --preview":""))){}}
+                        if(!closeAfter){using(Start(install.Target,"--update-resume")){}}
                         MessageBox.Show("Update incomplete. "+ex.GetBaseException().Message,"AI Control Center update");return 1;
                     }
                 }

@@ -49,7 +49,7 @@ partial class Integration
             await Call("ObserveCustom",probe);
             Check((string)StateValue(probe,"Status")=="Running" && !(bool)StateValue(probe,"CanClose"),"port and HTTP fixture detects externally owned endpoint without shutdown authority");
             probe.Mode=MonitorMode.ProcessAndPort;await Call("ObserveCustom",probe);
-            Check(((string)StateValue(probe,"Status")).StartsWith("Unknown") && !(bool)StateValue(probe,"CanStart"),"combined monitoring refuses unrelated listener");
+            Check(((string)StateValue(probe,"Status")).StartsWith("Port Conflict") && !(bool)StateValue(probe,"CanStart"),"combined monitoring refuses unrelated listener");
             probe.Mode=MonitorMode.Port;form.WorkflowHealthy=false;await Call("ObserveCustom",probe);await Task.Delay(2100);await Call("ObserveCustom",probe);
             Check(((string)StateValue(probe,"Status")).StartsWith("Error") && !(bool)StateValue(probe,"CanStart"),"unready occupied endpoint times out and remains protected");
             form.WorkflowPid=0;await Call("ObserveCustom",probe);Check((bool)StateValue(probe,"CanStart"),"released endpoint recovers after timeout");

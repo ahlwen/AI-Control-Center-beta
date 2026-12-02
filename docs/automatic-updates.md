@@ -33,7 +33,7 @@ If the controller is present, launch it to resume recovery. If the executable is
 
 The standalone helper uses the installation containing its own staging directory, takes the install lock and performs recovery offline. It leaves the controller closed. Launch the restored executable normally. If interrupted, run the same command again.
 
-If recovery reports a lock, close the process using the file and retry. For a missing helper, invalid journal, mismatched backup or unknown installed file, keep the entire installation and staging folder intact. Copy them to a private backup location. Obtain the previous working version from the official release, verify its ZIP checksum and extract it to a fresh private folder. Launch the verified executable there using the same profile mode. For a preview, copy the preserved `.acc-preview` folder before launching with `--preview`. Keep all settings and workflow XML files. Never launch an unverified backup or remove the journal to force a rollback.
+If recovery reports a lock, close the process using the file and retry. For a missing helper, invalid journal, mismatched backup or unknown installed file, keep the entire installation and staging folder intact. Copy them to a private backup location. Obtain the previous working version from the official release, verify its ZIP checksum and extract it to a fresh private folder. Launch the verified executable there. Keep all settings and workflow XML files. Never launch an unverified backup or remove the journal to force a rollback.
 
 ## Trust and signing
 
@@ -51,7 +51,6 @@ GitHub artifact attestations are a possible no-paid-certificate option for publi
 4. Review the exact ZIP and checksum. Upload the inner ZIP and its adjacent ASCII SHA-256 file to a draft GitHub release. The names must be `AI-Control-Center-vX.Y.Z-Windows-x64.zip` and that filename plus `.sha256`. The checksum line is lowercase hex, two spaces, and the ZIP filename. GitHub supplies the asset digest, size, state, tag and release notes as update metadata. No separately editable manifest is needed.
 5. After maintainer approval, merge, target the approved commit, publish as a stable release, mark it Latest, and compare GitHub's displayed SHA-256 with the local file. Installed clients ignore drafts. Keep manual Windows downloads available.
 
-## Testing the development build
+## Returning to v1.9.1
 
-Extract into a new private directory. Exit the running controller first, taking account of its stop-on-exit preferences. Run `.\AIControlCenter.exe --preview`. This version keeps preview settings and presets under `.acc-preview` beside the preview executable. Standard launches retain the existing production profile. Leave services unmanaged to explore the UI without controlling your real servers. A draft v1.8.0 cannot be installed through the public stable feed. The dedicated tests exercise a private local v1.8.0-to-v1.8.1 upgrade without publishing test tags or releases.
-
+Before downgrading, exit AI Control Center and copy the entire %LOCALAPPDATA%\AIControlCenter folder to a separate location. Executable rollback leaves the profile in place. A subsequent workflow save in v1.9.1 removes dependency rules and can let a preset start without its prerequisites. Avoid running affected presets or saving workflow changes in the older version. To recover, close the controller, retain a copy of any newer edits, reinstall v1.10.0 and restore the saved workflows.xml from the matching profile. Check the rules before starting the preset. The rotating .bak file can be overwritten by later saves.

@@ -3,13 +3,13 @@ $project=Split-Path $PSScriptRoot
 $temp=New-Item -ItemType Directory (Join-Path $env:TEMP ('ACC-update-tests-'+[guid]::NewGuid().ToString('N')))
 $old=New-Item -ItemType Directory (Join-Path $temp old)
 $fixture=New-Item -ItemType Directory (Join-Path $temp fixture)
-$previewDir=New-Item -ItemType Directory (Join-Path $old '.acc-preview')
+$previewDir=New-Item -ItemType Directory (Join-Path $old 'fixture-profile')
 & (Join-Path $project 'Build-Windows.ps1')
 Copy-Item "$project/publish/AIControlCenter.exe*" $old
 Copy-Item "$project/*.cs","$project/*.config","$project/app.manifest","$project/Build-Windows.ps1" $fixture
 Copy-Item "$project/assets" $fixture -Recurse
 $main=Join-Path $fixture AIControlCenter.cs
-$text=[IO.File]::ReadAllText($main).Replace('1.9.1','1.9.2').Replace('Local\AIControlCenter-v1.1','Local\ACC-fixture-'+[guid]::NewGuid())
+$text=[IO.File]::ReadAllText($main).Replace('1.10.0','1.10.1').Replace('string config=null;', 'string config=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-profile","settings.xml");').Replace('Local\AIControlCenter-v1.1','Local\ACC-fixture-'+[guid]::NewGuid())
 [IO.File]::WriteAllText($main,$text)
 & "$fixture/Build-Windows.ps1"
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'

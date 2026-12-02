@@ -86,12 +86,48 @@ namespace AIControlCenter
                         object item=members.Items[i];bool check=members.GetItemChecked(i);members.Items.RemoveAt(i);members.Items.Insert(j,item);members.SetItemChecked(j,check);members.SelectedIndex=j;};
                 }
                 editor.Row("Reorder",moves,false);
+                var original=preset.Copy();
+                var rules=new ListBox{Height=70,DisplayMember="Value"};
+                Action redraw=delegate{
+                    rules.Items.Clear();
+                    foreach(var d in preset.Dependencies)rules.Items.Add(new KeyValuePair<StartupDependency,string>(d,labels[d.Dependent]+" waits for "+labels[d.Prerequisite]));
+                };
+                redraw();editor.Row("Dependencies (optional)",rules,false);
+                Func<ComboBox> choices=()=>new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,DisplayMember="Value",Width=145};
+                var dependent=choices();var prerequisite=choices();dependent.AccessibleName="Dependent service";prerequisite.AccessibleName="Prerequisite service";
+                foreach(var entry in labels){dependent.Items.Add(entry);var app=model.Applications.FirstOrDefault(a=>a.Id==entry.Key);
+                    if(app==null || !app.LaunchOnly)prerequisite.Items.Add(entry);}
+                var bar=new FlowLayoutPanel{AutoSize=true};var add=Button("Add");var remove=Button("Remove");
+                bar.Controls.AddRange(new Control[]{dependent,new Label{Text="waits for",AutoSize=true},prerequisite,add,remove});
+                editor.Row("Rule",bar,false);
+                var evidence=new Label{AutoSize=true,MaximumSize=new Size(370,0)};
+                prerequisite.SelectedIndexChanged+=delegate{
+                    var id=((KeyValuePair<string,string>)prerequisite.SelectedItem).Key;
+                    var a=model.Applications.FirstOrDefault(x=>x.Id==id);
+                    evidence.Text=a==null?(id=="tailscale"?"Wait for VPN connection.":"Wait for a verified listener and HTTP readiness."):
+                        a.Mode==MonitorMode.Port?"Wait for endpoint availability; process identity is unverified.":
+                        a.UsesPort?"Wait for a matching listener and any configured HTTP check.":"Wait for the configured process.";
+                };
+                editor.Row("Condition",evidence,false);
+                add.Click+=delegate{if(dependent.SelectedItem==null || prerequisite.SelectedItem==null)return;
+                    preset.Dependencies.Add(new StartupDependency{Dependent=((KeyValuePair<string,string>)dependent.SelectedItem).Key,
+                        Prerequisite=((KeyValuePair<string,string>)prerequisite.SelectedItem).Key});redraw();};
+                remove.Click+=delegate{if(rules.SelectedIndex>=0){preset.Dependencies.RemoveAt(rules.SelectedIndex);redraw();}};
                 var def=new CheckBox{Text="Use as default preset",Checked=preset.Id==model.DefaultId,AutoSize=true,Enabled=preset.Id!=model.DefaultId};
                 editor.Row("Default",def,false);
                 editor.Commit(delegate{
                     string label=name.Text.Trim();
                     if(label.Length==0 || label.Length>100 || model.Presets.Any(p=>p.Id!=preset.Id && String.Equals(p.Name,label,StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("Enter a unique name of 1 to 100 characters.");
-                    preset.Name=label;preset.Members=members.CheckedItems.Cast<KeyValuePair<string,string>>().Select(i=>i.Key).ToList();
+                    var candidate=preset.Copy();candidate.Name=label;
+                    candidate.Members=members.CheckedItems.Cast<KeyValuePair<string,string>>().Select(i=>i.Key).ToList();
+                    var removed=candidate.Dependencies.Where(d=>!candidate.Members.Contains(d.Dependent) || !candidate.Members.Contains(d.Prerequisite)).ToArray();
+                    if(removed.Any(d=>!original.Dependencies.Any(old=>old.Prerequisite==d.Prerequisite && old.Dependent==d.Dependent)))
+                        throw new InvalidDataException("Select both members of each new dependency.");
+                    foreach(var d in removed)candidate.Dependencies.Remove(d);
+                    candidate.Ordered(model);
+                    if(removed.Length!=0 && MessageBox.Show(editor,"Removing members also removes these rules:\n"+String.Join("\n",removed.Select(d=>labels[d.Dependent]+" waits for "+labels[d.Prerequisite])),
+                        editor.Text,MessageBoxButtons.OKCancel)!=DialogResult.OK)throw new OperationCanceledException("Membership change cancelled.");
+                    preset.Name=label;preset.Members=candidate.Members;preset.Dependencies=candidate.Dependencies;
                     if(def.Checked)model.DefaultId=preset.Id;
                 });
                 return editor.ShowDialog(owner)==DialogResult.OK;

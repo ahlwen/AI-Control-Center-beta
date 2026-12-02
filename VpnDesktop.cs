@@ -54,7 +54,8 @@ namespace AIControlCenter
         {
             using(Process p=Process.Start(new ProcessStartInfo(path,settings.VpnTrayArgs??""){UseShellExecute=false,WorkingDirectory=String.IsNullOrEmpty(settings.VpnWork)?Path.GetDirectoryName(path):settings.VpnWork})){}
         }
-        async Task LaunchTray()
+        Task LaunchTray(){return LaunchTrayCore(System.Threading.CancellationToken.None);}
+        async Task LaunchTrayCore(System.Threading.CancellationToken token)
         {
             desktopPath=VpnDesktopPath(LocateVpn());
             if(desktopPath==null)throw new IOException("The Tailscale desktop application was not found beside its CLI.");
@@ -63,42 +64,44 @@ namespace AIControlCenter
             if(trayState=="Unknown")throw new IOException("Cannot verify the existing Tailscale tray process for this Windows session.");
             if(!launchAge.IsRunning || launchAge.Elapsed.TotalSeconds>=5)
             {
-                OpenTray(desktopPath);
+                token.ThrowIfCancellationRequested();OpenTray(desktopPath);
                 launchAge.Restart();
             }
             var wait=Stopwatch.StartNew();
             do
             {
-                await Task.Delay(200);
+                await Task.Delay(200,token);
                 trayState=await Task.Run(()=>ReadTray(desktopPath));
                 if(trayState=="Running"){VpnLine("Tailscale is running in the Windows notification area.");return;}
             }while(wait.Elapsed.TotalSeconds<4);
             throw new IOException("Windows accepted the launch request, but the Tailscale tray process could not be verified.");
         }
-        async Task PrepareVpn()
+        async Task PrepareVpn(System.Threading.CancellationToken token)
         {
             if(LocateVpn()==null)throw new IOException("Tailscale CLI missing. Check the installation or PATH.");
             if(serviceState=="Stopped")
             {
                 VpnLine("Starting the Tailscale Windows service.");
-                try{await Task.Run((Action)StartDaemon);}
+                try{token.ThrowIfCancellationRequested();await Task.Run((Action)StartDaemon,token);}
+                catch(OperationCanceledException){throw;}
                 catch(Exception ex){throw new IOException("Windows could not start the Tailscale service. Check permission to start it in Windows Services. "+ex.GetBaseException().Message);}
             }
-            if(desktopPath!=null && trayState=="Closed") await LaunchTray();
+            token.ThrowIfCancellationRequested();if(desktopPath!=null && trayState=="Closed") await LaunchTrayCore(token);
             var timer=Stopwatch.StartNew();
             do
             {
-                await RefreshVpn();
+                await RefreshVpnCore(token);token.ThrowIfCancellationRequested();
                 if(vpn.BackendState!=null && vpn.BackendState!="Starting" && vpn.BackendState!="NoState")return;
                 if(serviceState!="StartPending" && serviceState!="Stopped" && vpn.BackendState==null && timer.Elapsed.TotalSeconds>=3)return;
-                await Task.Delay(300);
+                await Task.Delay(300,token);
             }while(timer.Elapsed.TotalSeconds<Math.Max(2,settings.StartupTimeoutSeconds));
         }
-        async Task ReadVpnComponents(string cli)
+        async Task ReadVpnComponents(string cli,System.Threading.CancellationToken token)
         {
-            desktopPath=VpnDesktopPath(cli);
-            trayState=await Task.Run(()=>ReadTray(desktopPath));
-            serviceState=cli==null?"Unavailable":await Task.Run((Func<string>)ReadDaemon);
+            string path=VpnDesktopPath(cli);
+            string tray=await Task.Run(()=>ReadTray(path));token.ThrowIfCancellationRequested();
+            string daemon=cli==null?"Unavailable":await Task.Run((Func<string>)ReadDaemon);
+            token.ThrowIfCancellationRequested();desktopPath=path;trayState=tray;serviceState=daemon;
         }
     }
 }

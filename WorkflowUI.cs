@@ -17,7 +17,27 @@ namespace AIControlCenter
         Button presetTools;
         bool binding;
         void SaveWorkflows(Workflows next){
-            next.Save(WorkflowPath);workflows=next;BindWorkflows();
+            if(!ConfirmRemovedRules(next))throw new OperationCanceledException("Membership change cancelled.");
+            next.Save(WorkflowPath);CancelBackground();workflows=next;BindWorkflows();
+        }
+        string MemberName(string id){
+            if(services.ContainsKey(id))return services[id].Name;
+            if(id=="tailscale")return "Tailscale";
+            var app=workflows.Applications.FirstOrDefault(a=>a.Id==id);return app==null?id:app.Name;
+        }
+        bool ConfirmRemovedRules(Workflows next){
+            var affected=next.Presets.SelectMany(p=>p.Dependencies.Where(d=>!p.Members.Contains(d.Prerequisite) || !p.Members.Contains(d.Dependent))
+                .Select(d=>new{Preset=p,Rule=d})).ToArray();
+            foreach(var item in affected){
+                var old=workflows.Presets.FirstOrDefault(p=>p.Id==item.Preset.Id);
+                if(old==null || !old.Dependencies.Any(d=>d.Prerequisite==item.Rule.Prerequisite && d.Dependent==item.Rule.Dependent))
+                    throw new InvalidDataException("Select both members before adding a dependency.");
+            }
+            if(affected.Length==0)return true;
+            string lines=String.Join(Environment.NewLine,affected.Select(a=>a.Preset.Name+": "+MemberName(a.Rule.Dependent)+" waits for "+MemberName(a.Rule.Prerequisite)));
+            if(MessageBox.Show(this,"Removing members also removes these rules:\n"+lines,Text,MessageBoxButtons.OKCancel)!=DialogResult.OK)return false;
+            foreach(var item in affected)item.Preset.Dependencies.Remove(item.Rule);
+            return true;
         }
         void EditWorkflow(Action change){
             if(busy || exitRequested)return;
@@ -59,7 +79,7 @@ namespace AIControlCenter
             }else{
                 if(action=="New" || action=="Duplicate"){
                     var added=new StartupPreset{Name=action=="New"?"New preset":p.Name+" copy"};
-                    if(action=="Duplicate")added.Members.AddRange(p.Members);p=added;next.Presets.Add(p);next.ActiveId=p.Id;
+                    if(action=="Duplicate"){added.Members.AddRange(p.Members);added.Dependencies=p.Dependencies.Select(d=>d.Copy()).ToList();}p=added;next.Presets.Add(p);next.ActiveId=p.Id;
                 }
                 if(!WorkflowEditor.Preset(this,next,p))return;
             }
@@ -104,7 +124,7 @@ namespace AIControlCenter
         void UpdateAppControls(){
             var app=appList.SelectedItem as RegisteredApp;var state=app==null?null:Runtime(app);
             bool enabled=initialized && !busy && !exitRequested;
-            appStatus.Text=state==null?"Register a local application to use it in presets.":state.Status;
+            appStatus.Text=state==null?"Register a local application to use it in presets.":state.Status+"  "+state.Evidence;
             appStart.Enabled=enabled && state!=null && state.CanStart;appStop.Enabled=enabled && state!=null && state.CanClose;
             appReset.Visible=app!=null && app.LaunchOnly && app.Detect;appReset.Enabled=enabled && state!=null && state.Sent && !Alive(state.Owned);
         }

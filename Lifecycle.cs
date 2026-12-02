@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace AIControlCenter
@@ -14,82 +15,174 @@ namespace AIControlCenter
         {
             public int Pid, PendingPid;
             public long Birth;
-            public bool Healthy;
-            public string Problem, HealthDetail;
+            public HttpEvidence Http;
+            public bool Healthy {get{return Http.Ready;}}
+            public string HealthDetail {get{return Pid==0?null:Http.Detail;}}
+            public string Problem;
+            public State Failure=State.Unknown;
         }
         Button allStart, allStop;
         bool busy, initialized, exitRequested, allowClose;
         Task poll = Task.FromResult(0);
-        readonly HttpClient health = new HttpClient(new HttpClientHandler { UseProxy=false, AllowAutoRedirect=false })
+        CancellationTokenSource background;
+        void CancelBackground(){if(background!=null)background.Cancel();}
+        async Task BackgroundPass(CancellationTokenSource source){
+            try{await RefreshCore(source.Token);}
+            catch(OperationCanceledException){if(!source.IsCancellationRequested)throw;}
+            finally{if(background==source)background=null;source.Dispose();}
+        }
+        readonly HttpClient health = new HttpClient(new HttpClientHandler { UseProxy=false, AllowAutoRedirect=false, UseCookies=false })
             { Timeout=TimeSpan.FromSeconds(2) };
 
         protected virtual int[] ListenerIds(int port) { return Identity.Listeners(port); }
-        protected virtual async Task<bool> Ready(string key,string url)
+        protected virtual async Task<bool> Ready(string key,string url,CancellationToken token)
         {
-            using(var response=await health.GetAsync(url,HttpCompletionOption.ResponseHeadersRead))
+            using(var response=await health.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,token))
             {
                 int code=(int)response.StatusCode;
-                return response.IsSuccessStatusCode || (key=="tavern" && (code==401 || code==403 || code/100==3));
+                if(response.IsSuccessStatusCode || (key=="tavern" && (code==401 || code==403 || code/100==3)))return true;
+                throw new UnexpectedStatus(code);
             }
         }
 
-        async Task<Observation> Inspect(Service s)
+        async Task<Observation> Inspect(Service s,CancellationToken token=default(CancellationToken),bool strictPending=false)
         {
             return await Task.Run(async delegate {
                 var result = new Observation();
                 try
                 {
-                    result.Problem=settings.Problem(s.Key); if(result.Problem!=null)return result;
-                    int[] ids = ListenerIds(s.Port);
-                    if(ids.Length==0) {
-                        result.PendingPid=Identity.PendingServer(s.Key,settings.Root(s.Key),s.Executable,s.Port);
+                    result.Problem=settings.Problem(s.Key); if(result.Problem!=null){
+                        result.Failure=result.Problem.StartsWith("Not Installed")?State.NotInstalled:State.NotConfigured;
                         return result;
                     }
-                    if(ids.Length!=1) throw new IOException("Multiple listeners occupy the configured port.");
+                    int[] ids = ListenerIds(s.Port);
+                    if(ids.Length==0) {
+                        string detail;
+                        result.PendingPid=Identity.ScanPending(s.Key,settings.Root(s.Key),s.Executable,s.Port,out detail);
+                        if(strictPending && result.PendingPid==0)result.Problem=detail;
+                        return result;
+                    }
+                    if(ids.Length!=1)return new Observation{Failure=State.PortConflict,Problem="Multiple owners occupy the configured port."};
                     using(Process p=Process.GetProcessById(ids[0]))
                     {
                         long born=p.StartTime.ToUniversalTime().Ticks;
                         if(!Identity.Matches(p,s.Key,settings.Root(s.Key),s.Executable))
-                            throw new IOException("Port occupied by a different process (PID "+p.Id+").");
+                            return new Observation{Failure=State.PortConflict,Problem="Cannot match listener PID "+p.Id+" to the configured service."};
                         result.Pid=p.Id;
                         result.Birth=born;
-                        try
-                        {
-                            result.Healthy=await Ready(s.Key,s.Url);
-                        }
-                        catch(HttpRequestException ex) { result.HealthDetail=ex.GetBaseException().Message; }
-                        catch(TaskCanceledException) { result.HealthDetail="HTTP probe timed out."; }
+                        result.Http=await ProbeHttp(s.Key,s.Url,token);
                         if(p.HasExited) return new Observation { Problem="Listener changed. Checking again." };
                     }
                 }
-                catch(Exception ex) { result.Problem=ex.Message; }
+                catch(OperationCanceledException){throw;}
+                catch(Exception ex) { result.Problem=ex is UnauthorizedAccessException || (ex is System.ComponentModel.Win32Exception && ((System.ComponentModel.Win32Exception)ex).NativeErrorCode==5)?"Windows denied process inspection.":"Listener identity could not be verified."; }
                 return result;
             });
         }
 
+        sealed class UnexpectedStatus:HttpRequestException {
+            internal readonly int Code;
+            internal UnexpectedStatus(int code){Code=code;}
+        }
+        enum ProbeOutcome { NoResponse, Ready, Refused, Timeout, UnexpectedStatus, TransportFailure }
+        struct HttpEvidence {
+            internal ProbeOutcome Outcome;
+            internal int Status;
+            internal bool Ready {get{return Outcome==ProbeOutcome.Ready;}}
+            internal string Detail {
+                get{
+                    switch(Outcome){
+                        case ProbeOutcome.Ready:return "Endpoint responded.";
+                        case ProbeOutcome.Timeout:return "HTTP probe timed out.";
+                        case ProbeOutcome.Refused:return "Connection refused.";
+                        case ProbeOutcome.UnexpectedStatus:return "HTTP "+Status+".";
+                        case ProbeOutcome.TransportFailure:return "Local endpoint could not be reached.";
+                        default:return "Endpoint readiness check failed.";
+                    }
+                }
+            }
+        }
+        async Task<HttpEvidence> ProbeHttp(string key,string url,CancellationToken token){
+            try{return new HttpEvidence{Outcome=await Ready(key,url,token)?ProbeOutcome.Ready:ProbeOutcome.NoResponse};}
+            catch(OperationCanceledException){token.ThrowIfCancellationRequested();return new HttpEvidence{Outcome=ProbeOutcome.Timeout};}
+            catch(UnexpectedStatus ex){return new HttpEvidence{Outcome=ProbeOutcome.UnexpectedStatus,Status=ex.Code};}
+            catch(HttpRequestException ex){
+                var socket=ex.GetBaseException() as System.Net.Sockets.SocketException;
+                return new HttpEvidence{Outcome=socket!=null && socket.SocketErrorCode==System.Net.Sockets.SocketError.ConnectionRefused?
+                    ProbeOutcome.Refused:ProbeOutcome.TransportFailure};
+            }
+        }
+        static string Caption(State state){
+            switch(state){
+                case State.PortConflict:return "Port Conflict";
+                case State.NotConfigured:return "Not Configured";
+                case State.NotInstalled:return "Not Installed";
+                default:return state.ToString();
+            }
+        }
+        internal sealed class HealthHistory {
+            internal int Pid;
+            internal long Birth;
+            internal bool WasReady;
+            int misses;
+            long since=-1;
+            internal void Reset(){Pid=0;Birth=0;WasReady=false;misses=0;since=-1;}
+            internal State Sample(int pid,long birth,bool healthy,long now,int seconds){
+                if(pid!=Pid || birth!=Birth){Reset();Pid=pid;Birth=birth;}
+                if(healthy){WasReady=true;misses=0;since=-1;return State.Ready;}
+                if(WasReady){misses=Math.Min(2,misses+1);return misses==1?State.Ready:State.Unresponsive;}
+                if(since<0)since=now;
+                return now-since>=seconds*1000L?State.Error:State.Starting;
+            }
+        }
+        readonly Stopwatch healthClock=Stopwatch.StartNew();
         void Display(Service s,Observation o)
         {
             s.Verified=o.Pid!=0 && o.Problem==null;
             s.Free=o.Pid==0 && o.PendingPid==0 && o.Problem==null;
-            if(o.Problem!=null) { SetState(s,State.Error,o.Problem); if(o.Problem.StartsWith("Not Configured")||o.Problem.StartsWith("Not Installed"))s.StatusLabel.Text=o.Problem.Split('—')[0].Trim(); return; }
-            if(o.Healthy) { s.WaitSince=null; SetState(s,State.Online,"PID "+o.Pid); return; }
-            if(s.Free && !LauncherAlive(s))
-            {
-                s.WaitSince=null;
-                SetState(s,State.Offline,"");
-                return;
+            if(s.Verified){
+                if(o.Pid!=s.LastPid || o.Birth!=s.LastBirth){s.Intent=null;s.ExitDetail=null;}
+                s.LastPid=o.Pid;s.LastBirth=o.Birth;
+                if(s.Root!=null && s.Root.Id!=o.Pid && s.Root.HasExited && !s.WrapperExitLogged){
+                    Log(s,"Last controller launcher exited; a verified service listener remains present.");s.WrapperExitLogged=true;
+                }
+            }else if(o.Problem==null && s.LastPid!=0){
+                bool owned=s.Root!=null && s.Root.Id==s.LastPid && s.RootBirth==s.LastBirth;
+                s.ExitDetail=s.Intent!=null?s.Intent+"; listener no longer present.":
+                    owned && s.Root.HasExited?"Tracked service exited (code "+s.Root.ExitCode+").":
+                    owned?"Tracked process no longer owns a listener.":"Previously observed service is no longer listening.";
+                Log(s,s.ExitDetail);s.LastPid=0;s.Intent=null;
             }
-            if(!s.WaitSince.HasValue) s.WaitSince=DateTime.UtcNow;
-            bool expired=(DateTime.UtcNow-s.WaitSince.Value).TotalSeconds>=settings.StartupTimeoutSeconds;
-            SetState(s,expired?State.Error:State.Starting,expired?"Readiness timed out. See service log.":"Waiting for HTTP readiness.");
+            State state;string detail;
+            if(o.Problem!=null){
+                s.History.Reset(); state=o.Failure;detail=o.Problem;
+            }else if(s.Free && !LauncherAlive(s)){
+                s.History.Reset();state=s.StartupFailure==null?State.Offline:State.Error;detail=s.StartupFailure??s.ExitDetail??"";
+            }else{
+                state=s.History.Sample(o.Pid!=0?o.Pid:o.PendingPid,o.Birth,o.Healthy,healthClock.ElapsedMilliseconds,settings.StartupTimeoutSeconds);
+                if(o.Healthy)s.StartupFailure=null;
+                detail=o.Healthy?"PID "+o.Pid+" responded.":o.HealthDetail??(o.Pid==0?"Waiting for a verified listener.":"Endpoint readiness check failed.");
+                if(s.StartupFailure!=null && !o.Healthy){state=State.Error;detail=s.StartupFailure;}
+                else if(state==State.Error)detail="Startup timed out. "+detail;
+            }
+            SetState(s,state,detail);
+            string transition=Caption(state)+" "+detail;
+            if(s.LastLogged!=transition){Log(s,transition);s.LastLogged=transition;}
         }
         static bool LauncherAlive(Service s) { return s.Root!=null && !s.Root.HasExited; }
 
-        async Task RefreshStates()
+        Task RefreshStates(){return RefreshCore(CancellationToken.None);}
+        async Task RefreshCore(CancellationToken token)
         {
-            foreach(Service s in services.Values)
-                Display(s,await Inspect(s));
-            await RefreshVpn();await RefreshCustom();
+            foreach(Service s in services.Values){
+                token.ThrowIfCancellationRequested();
+                int version=s.ConfigGeneration;
+                var sample=await Inspect(s,token,true);
+                token.ThrowIfCancellationRequested();
+                if(version==s.ConfigGeneration)Display(s,sample);
+            }
+            await RefreshVpnCore(token);token.ThrowIfCancellationRequested();
+            await RefreshCustomCore(token);token.ThrowIfCancellationRequested();
             initialized=true;
             ControlsForState();
         }
@@ -98,14 +191,15 @@ namespace AIControlCenter
             bool enabled=initialized && !busy && !exitRequested;
             foreach(Service s in services.Values)
             {
-                s.Start.Enabled=enabled && s.Free && !LauncherAlive(s) && (s.Status==State.Offline || s.Status==State.Error);
-                s.Stop.Enabled=enabled && s.Verified && (s.Status==State.Online || s.Status==State.Error);
+                s.Start.Enabled=enabled && s.Free && !LauncherAlive(s);
+                s.Stop.Enabled=enabled && s.Verified;
                 s.Restart.Enabled=s.Stop.Enabled;
             }
             VpnControls(enabled);
             foreach(var box in switches.Values) box.Enabled=enabled;
             presetPicker.Enabled=presetTools.Enabled=enabled;UpdateAppControls();allStart.Text="Start All ("+workflows.Active.Members.Count+")";
             allStart.Enabled=(enabled && workflows.Applications.Any(a=>workflows.Active.Members.Contains(a.Id) && Runtime(a).CanStart)) || (switches["tailscale"].Checked && vpnStart.Enabled) || services.Values.Any(s=>switches[s.Key].Checked && s.Start.Enabled);
+            if(presetCancel!=null){allStart.Text="Cancel startup";allStart.Enabled=!presetCancel.IsCancellationRequested;}
             allStop.Enabled=(enabled && customStates.Values.Any(s=>s.CanClose)) || vpnStop.Enabled || services.Values.Any(s=>s.Stop.Enabled);
             EnableSettings(tabs.TabPages[4],enabled);
             if(serviceUpdateActions!=null)serviceUpdateActions.Enabled=enabled;
@@ -114,32 +208,122 @@ namespace AIControlCenter
         {
             if(busy || exitRequested) return;
             busy=true;
-            ControlsForState();
+            CancelBackground();ControlsForState();
             try { await poll; await action(); }
             catch(Exception ex) { MessageBox.Show(this,ex.Message,Text); }
-            finally { busy=false; ControlsForState(); }
+            finally { busy=false;if(!IsDisposed)ControlsForState(); }
         }
         async Task Tick()
         {
             RefreshSystem();
             if(busy || !poll.IsCompleted || exitRequested) return;
-            poll=RefreshStates();
+            background=new CancellationTokenSource();poll=BackgroundPass(background);
             await poll;
-            if(!gpuBusy && !IsDisposed) { gpuBusy=true; try { await RefreshGpu(); } finally { gpuBusy=false; } }
+            if(!gpuBusy && !IsDisposed && !exitRequested && !busy) { gpuBusy=true; try { await RefreshGpu(); } finally { gpuBusy=false; } }
         }
         bool gpuBusy;
 
         async Task StartGroup(bool selected)
         {
-            foreach(string key in selected ? new[]{"ollama","comfy","tavern"} : workflows.Active.Members.ToArray())
+            if(!selected){await RunPreset();return;}
+            foreach(string key in new[]{"ollama","comfy","tavern"})
             {
-                if(key=="tailscale"){if(settings.ManageVpn)await ChangeVpn(true);continue;}if(!services.ContainsKey(key)){var app=workflows.Applications.First(a=>a.Id==key);var before=Runtime(app).Owned;await StartCustom(app);if(app.Delay>0 && before!=Runtime(app).Owned)await Task.Delay(app.Delay*1000);continue;}
-                if(selected && !(key=="ollama"?settings.AutoStartOllama:key=="comfy"?settings.AutoStartComfy:settings.AutoStartTavern)) continue;
+                if(!(key=="ollama"?settings.AutoStartOllama:key=="comfy"?settings.AutoStartComfy:settings.AutoStartTavern))continue;
                 await StartService(services[key]);
             }
-            if(settings.ManageVpn && selected && settings.AutoConnectTailscale) await ChangeVpn(true);
-            if((selected ? settings.AutoStartTavern : switches["tavern"].Checked) && settings.OpenTavernWhenReady && services["tavern"].Status==State.Online)
+            if(settings.ManageVpn && settings.AutoConnectTailscale) await ChangeVpn(true);
+            if(settings.AutoStartTavern && settings.OpenTavernWhenReady && services["tavern"].Status==State.Ready)
                 OpenFrontend(services["tavern"]);
+        }
+
+        CancellationTokenSource presetCancel;
+        bool presetLaunchIssued;
+        readonly Label presetProgress=new Label{AutoEllipsis=true,Width=240,Height=30,AccessibleName="Preset progress"};
+        void Progress(string text){
+            presetProgress.Text=text;presetProgress.AccessibleDescription=text;tips.SetToolTip(presetProgress,text);
+        }
+        sealed class GateFailure:Exception{internal GateFailure(string detail):base(detail){}}
+        async Task<string> CheckPrerequisite(string id,CancellationToken token){
+            if(services.ContainsKey(id)){
+                var s=services[id];var o=await Inspect(s,token,true);token.ThrowIfCancellationRequested();
+                if(o.Problem!=null)throw new GateFailure(o.Problem);
+                return o.Healthy?null:o.HealthDetail??"Waiting for verified readiness.";
+            }
+            if(id=="tailscale"){
+                if(!settings.ManageVpn)return "VPN management is disabled.";
+                await RefreshVpnCore(token);return vpn.BackendState=="Running"?null:"VPN is not connected.";
+            }
+            var a=workflows.Applications.First(x=>x.Id==id);
+            await ObserveCustomCore(a,token,true);
+            var state=Runtime(a);if(state.Status=="Unknown" || state.Status=="Port Conflict")throw new GateFailure(state.Evidence);return state.CurrentReady?null:state.Status+" "+state.Evidence;
+        }
+        async Task<string> StartPresetMember(string id,bool rules,CancellationToken token){
+            if(services.ContainsKey(id)){
+                var s=services[id];await StartServiceCore(s,token);
+                return s.Status==State.Ready && s.StartupFailure==null?null:s.Detail.Text;
+            }
+            if(id=="tailscale")return settings.ManageVpn && await ChangeVpnCore(true,token)?null:"VPN connection unavailable.";
+            var a=workflows.Applications.First(x=>x.Id==id);var state=Runtime(a);var before=state.Owned;
+            await StartCustomCore(a,token,rules);
+            if(a.Delay>0 && before!=state.Owned)await Task.Delay(a.Delay*1000,token);
+            if(state.Failure!="")return state.Failure;
+            if(state.Status=="Unknown" || state.Status=="Port Conflict")return state.Evidence;
+            return state.CurrentReady || state.Sent || state.Requested.HasValue?null:state.Status;
+        }
+        async Task RunPreset(){
+            workflows.Validate();
+            var preset=workflows.Active.Copy();var order=preset.Ordered(workflows);
+            var failed=new System.Collections.Generic.HashSet<string>();
+            var results=new System.Collections.Generic.List<string>();
+            var deadlines=new System.Collections.Generic.Dictionary<string,long>();
+            var pending=new System.Collections.Generic.List<string>(order);
+            using(var source=new CancellationTokenSource()){
+                presetCancel=source;var token=source.Token;ControlsForState();
+                try{
+                    foreach(string id in order){
+                        token.ThrowIfCancellationRequested();presetLaunchIssued=false;string reason=null;
+                        var dependencies=preset.Dependencies.Where(d=>d.Dependent==id).Select(d=>d.Prerequisite).ToArray();
+                        // If any prerequisite needs to wait, take a fresh pass over all of them.
+                        for(;;){
+                            bool retry=false;
+                            foreach(string required in dependencies){
+                                token.ThrowIfCancellationRequested();
+                                if(failed.Contains(required)){reason=MemberName(required)+" failed or was skipped.";break;}
+                                Progress(MemberName(id)+" waiting for "+MemberName(required));
+                                string issue;
+                                try{
+                                    // A settled earlier prerequisite still gets a fresh probe when its dependent becomes eligible.
+                                    issue=await CheckPrerequisite(required,token);
+                                }catch(GateFailure ex){reason=MemberName(required)+": "+ex.Message;break;}
+                                if(issue==null)continue;
+                                if(healthClock.ElapsedMilliseconds>=deadlines[required]){
+                                    reason=MemberName(required)+": "+issue;break;
+                                }
+                                retry=true;break;
+                            }
+                            if(!retry || reason!=null)break;
+                            await Task.Delay(350,token);
+                        }
+                        token.ThrowIfCancellationRequested();var label=MemberName(id);
+                        if(reason!=null){failed.Add(id);results.Add(label+" skipped: "+reason);}
+                        else{
+                            var app=workflows.Applications.FirstOrDefault(a=>a.Id==id);
+                            deadlines[id]=healthClock.ElapsedMilliseconds+1000L*(app==null?settings.StartupTimeoutSeconds:app.Timeout);
+                            Progress("Starting "+label);
+                            reason=await StartPresetMember(id,preset.Dependencies.Count!=0,token);
+                            if(reason!=null)failed.Add(id);
+                            results.Add(label+(reason==null?(presetLaunchIssued?" launched":" already available"):" failed: "+reason));
+                        }
+                        pending.Remove(id);
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if(preset.Members.Contains("tavern") && settings.OpenTavernWhenReady && !failed.Contains("tavern") && services["tavern"].Status==State.Ready)
+                        OpenFrontend(services["tavern"]);
+                }catch(OperationCanceledException){
+                    if(presetLaunchIssued && pending.Count>0){results.Add(MemberName(pending[0])+" launched; remaining wait cancelled");pending.RemoveAt(0);}
+                    results.Add("Cancelled remaining work: "+String.Join(", ",pending.Select(MemberName))+". Already launched services keep running.");
+                }finally{presetCancel=null;if(!IsDisposed){Progress(results.Count==0?"Preset empty.":String.Join(" | ",results));ControlsForState();}}
+            }
         }
 
         static void BatchArguments(ProcessStartInfo info,string script,string arguments)
@@ -156,11 +340,13 @@ namespace AIControlCenter
             }
             info.Arguments="/d /v:off /s /c \""+String.Join(" ",names)+"\"";
         }
-        async Task StartService(Service s)
+        Task StartService(Service s){return StartServiceCore(s,CancellationToken.None);}
+        async Task StartServiceCore(Service s,CancellationToken token)
         {
             try
             {
-                if(!launching.Add(s.Key))return;try { SetState(s,State.Starting,"Checking existing instance."); Observation before=await Inspect(s);
+                if(!launching.Add(s.Key))return;try { s.StartupFailure=null; SetState(s,State.Starting,"Checking existing instance."); Observation before=await Inspect(s,token,true);
+                token.ThrowIfCancellationRequested();
                 Display(s,before);
                 if(before.Problem!=null || before.Healthy) return;
                 if(before.Pid==0 && before.PendingPid==0 && !LauncherAlive(s))
@@ -187,28 +373,32 @@ namespace AIControlCenter
                     var p=new Process { StartInfo=info };
                     p.OutputDataReceived+=(sender,e)=>{if(e.Data!=null) Log(s,e.Data);};
                     p.ErrorDataReceived+=(sender,e)=>{if(e.Data!=null) Log(s,e.Data);};
-                    if(!p.Start()) throw new IOException("Windows could not start the launcher.");
-                    s.Root=p;
+                    token.ThrowIfCancellationRequested();if(!p.Start()) throw new IOException("Windows could not start the launcher.");
+                    if(presetCancel!=null)presetLaunchIssued=true;
+                    s.Root=p;s.RootBirth=p.StartTime.ToUniversalTime().Ticks;s.WrapperExitLogged=false;s.ExitDetail=null;
                     p.StandardInput.Close();
                     p.BeginOutputReadLine();
                     p.BeginErrorReadLine();
                     Log(s,"Started launcher PID "+p.Id+".");
                 }
                 SetState(s,State.Starting,"Waiting for readiness.");
-                var timer=Stopwatch.StartNew();
-                do
+                using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(token)){
+                deadline.CancelAfter(TimeSpan.FromSeconds(settings.StartupTimeoutSeconds));
+                try{for(;;)
                 {
-                    Observation current=await Inspect(s);
-                    s.Error=current.HealthDetail??("Listener PID "+current.Pid);
+                    Observation current=await Inspect(s,deadline.Token,true);
+                    deadline.Token.ThrowIfCancellationRequested();
+                    s.Error=current.HealthDetail??(current.Pid==0?"No verified listener on port "+s.Port+".":"Listener did not meet readiness criteria.");
                     if(current.Problem!=null) throw new IOException(current.Problem);
                     if(current.Healthy) { Display(s,current); return; }
                     if(current.Pid==0 && current.PendingPid==0 && s.Root!=null && s.Root.HasExited)
                         throw new IOException("Launcher exited with code "+s.Root.ExitCode+".");
-                    await Task.Delay(350);
-                } while(timer.Elapsed.TotalSeconds<settings.StartupTimeoutSeconds);
-                throw new TimeoutException("Startup timed out. "+s.Error); } finally { launching.Remove(s.Key); }
+                    await Task.Delay(350,deadline.Token);
+                }}catch(OperationCanceledException){token.ThrowIfCancellationRequested();throw new TimeoutException("Startup timed out. "+s.Error);}
+                } } finally { launching.Remove(s.Key); }
             }
-            catch(Exception ex) { Log(s,"Startup: "+ex.Message); SetState(s,State.Error,ex.Message); }
+            catch(OperationCanceledException){throw;}
+            catch(Exception ex) { s.StartupFailure=ex is TimeoutException || ex is IOException?ex.Message:"Launch failed. Check the configured executable and permissions."; Log(s,"Startup: "+s.StartupFailure); SetState(s,State.Error,s.StartupFailure); }
         }
 
         protected virtual bool ConfirmStop(string name)
@@ -220,7 +410,8 @@ namespace AIControlCenter
         static bool SameProcess(Observation a,Observation b)
         { return a.Pid!=0 && a.Pid==b.Pid && a.Birth==b.Birth && b.Problem==null; }
 
-        async Task<bool> StopService(Service s)
+        Task<bool> StopService(Service s){return StopWithIntent(s,exitRequested?"Controller exit requested":"Controller stop requested");}
+        async Task<bool> StopWithIntent(Service s,string intent)
         {
             Observation original=await Inspect(s);
             Display(s,original);
@@ -244,6 +435,7 @@ namespace AIControlCenter
                     IntPtr handle=target.Handle;
                     if(target.StartTime.ToUniversalTime().Ticks!=original.Birth || !SameProcess(original,await Inspect(s)))
                         throw new IOException("Listener changed before shutdown.");
+                    s.Intent=intent;Log(s,intent+".");
                     bool requested=await Task.Run(()=>Identity.Graceful(target));
                     if(requested)
                     {
@@ -301,7 +493,7 @@ namespace AIControlCenter
                 await Task.Delay(200);
             } while(true);
             string error=last.Problem??("Shutdown incomplete. "+reason);
-            SetState(s,State.Error,error); Log(s,error); return false;
+            s.Intent=null;SetState(s,State.Error,error); Log(s,error); return false;
         }
 
         async Task StopAllManaged()
@@ -325,10 +517,11 @@ namespace AIControlCenter
             if(exitRequested) return;
             if(settings.MinimizeToTray && !explicitExit && e.CloseReason==CloseReason.UserClosing) { Hide(); return; }
             explicitExit=false;
+            if(busy && presetCancel!=null){presetCancel.Cancel();return;}
             if(busy) { MessageBox.Show(this,"A service operation is in progress. Close again when it finishes.",Text); return; }
-            if(e.CloseReason==CloseReason.UserClosing && TryUpdateExit())return;
+            if(e.CloseReason==CloseReason.UserClosing && TryUpdateExit()){CancelBackground();return;}
             if(settings.StopOnExit && !ConfirmStop("managed servers on exit")) return;
-            exitRequested=true;
+            exitRequested=true;CancelBackground();
             ControlsForState();
             try
             {

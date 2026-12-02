@@ -1,11 +1,10 @@
-param([switch]$ReliabilityDev)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $compiler)) {
     throw 'The .NET Framework C# compiler was not found. Install Visual Studio Build Tools or the .NET Framework developer tools.'
 }
-$outDir = if($ReliabilityDev){Join-Path $projectRoot 'PersonalTest'}else{Join-Path $projectRoot 'publish'}
+$outDir = Join-Path $projectRoot 'publish'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $icon = Join-Path $projectRoot 'assets\branding\ai-control-center.ico'
 $compilerArgs = @(
@@ -20,7 +19,6 @@ $compilerArgs = @(
     (Join-Path $projectRoot 'VisualTheme.cs'), (Join-Path $projectRoot 'ThemePainting.cs'), (Join-Path $projectRoot 'Personalization.cs'), (Join-Path $projectRoot 'ThemeEditor.cs'), (Join-Path $projectRoot 'ArcaneTheme.cs'), (Join-Path $projectRoot 'Workshop.cs'), (Join-Path $projectRoot 'ReleaseFeed.cs'), (Join-Path $projectRoot 'UpdateInstall.cs'), (Join-Path $projectRoot 'UpdatePanel.cs'), (Join-Path $projectRoot 'WorkflowEditor.cs'), (Join-Path $projectRoot 'WorkflowUI.cs'), (Join-Path $projectRoot 'Workflows.cs'), (Join-Path $projectRoot 'WorkflowRuntime.cs'),
     (Join-Path $projectRoot 'ProfileFiles.cs'), (Join-Path $projectRoot 'Safety.cs'), (Join-Path $projectRoot 'WindowsForChrome.cs'), (Join-Path $projectRoot 'Tailscale.cs'), (Join-Path $projectRoot 'Dashboard.cs'), (Join-Path $projectRoot 'VpnDesktop.cs'), (Join-Path $projectRoot 'Installations.cs'), (Join-Path $projectRoot 'Setup.cs'), (Join-Path $projectRoot 'Desktop.cs'), (Join-Path $projectRoot 'Maintenance.cs'), (Join-Path $projectRoot 'Identity.cs'), (Join-Path $projectRoot 'Lifecycle.cs'), (Join-Path $projectRoot 'AIControlCenter.cs')
 )
-if($ReliabilityDev){$compilerArgs+='/define:RELIABILITY_DEV'}
 & $compiler $compilerArgs
 if ($LASTEXITCODE -ne 0) { throw "Compiler failed with exit code $LASTEXITCODE" }
 Copy-Item -LiteralPath (Join-Path $projectRoot 'AIControlCenter.exe.config') -Destination $outDir -Force
