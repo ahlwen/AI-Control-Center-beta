@@ -70,7 +70,7 @@ namespace AIControlCenter
                     ControlsForState();
                 };
             }
-            layout.Controls.Add(strip,0,2);AddPresetControls(actions);
+            strip.Controls.Add(presetProgress);layout.Controls.Add(strip,0,2);AddPresetControls(actions);
             try{if(!fresh){if(!File.Exists(WorkflowPath)){if(!File.Exists(settingsPath+".pre-v1.7.bak"))File.Copy(settingsPath,settingsPath+".pre-v1.7.bak");WriteSelection(null);workflows.Save(WorkflowPath);}}}catch(Exception ex){MessageBox.Show(this,"Could not migrate the Start All preferences. "+ex.Message,Text);}
         }
     }

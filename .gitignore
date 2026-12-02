@@ -1,0 +1,32 @@
+# Build products and local IDE state
+/bin/
+/obj/
+/publish/
+/TestResults/
+.vs/
+*.user
+*.suo
+*.pdb
+*.exe
+*.dll
+*.zip
+
+# Local state, backups, captures and credentials
+settings.xml*
+*.log
+*.bak
+*.tmp
+*.dmp
+/tests/RESULTS.txt
+/recovery*/
+/outputs/
+.env
+.env.*
+*.pfx
+*.pem
+
+# Portable update transactions and preview profiles
+.acc-update/
+.acc-preview/
+workflows.xml*
+release-assets/

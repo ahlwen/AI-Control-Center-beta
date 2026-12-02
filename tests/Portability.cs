@@ -42,7 +42,7 @@ partial class Integration
         var original=cfg.PythonPath;cfg.PythonPath=Path.Combine(root,"absent.exe");
         await Call("RefreshStates");
         await Call("StartGroup",false);
-        Check(!Button("comfy","Start").Enabled && cfg.Problem("comfy").StartsWith("Not Installed") && State("tavern")=="Online","missing installation skipped while available services run");
+        Check(!Button("comfy","Start").Enabled && cfg.Problem("comfy").StartsWith("Not Installed") && State("tavern")=="Ready","missing installation skipped while available services run");
         cfg.PythonPath=original;await Call("StartService",servers["comfy"]);
         string freshPath=Path.Combine(dir,"new user","settings.xml");
         using(var fresh=new HarnessForm(freshPath))

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -266,7 +266,7 @@ namespace AIControlCenter
                     (observed.Pid==0 && LauncherAlive(s))) throw new IOException("Cannot confirm a stable server state. "+observed.Problem);
                 bool wasOnline=observed.Healthy;
                 if(wasOnline) UpdateLine("Stopping "+s.Name+" for maintenance.");
-                if(wasOnline && !await StopService(s)) throw new IOException("Server shutdown was unsuccessful. Update cancelled.");
+                if(wasOnline && !await StopWithIntent(s,"Maintenance stop requested")) throw new IOException("Server shutdown was unsuccessful. Update cancelled.");
                 var stopped=await Inspect(s);
                 if(stopped.Pid!=0 || stopped.PendingPid!=0 || stopped.Problem!=null) throw new IOException("Server port is not free. Update cancelled.");
                 updateStatus.Text="Updating "+s.Name+"…";
@@ -284,12 +284,12 @@ namespace AIControlCenter
                 if(wasOnline)
                 {
                     await StartService(s);
-                    if(s.Status!=State.Online) throw new IOException("Update installed. Server readiness was not restored. See the service log.");
+                    if(s.Status!=State.Ready) throw new IOException("Update installed. Server readiness was not restored. See the service log.");
                 }
                 else
                 {
                     var now=await Inspect(s);
-                    if(now.Problem!=null || now.PendingPid!=0 || (now.Pid!=0 && !await StopService(s)))
+                    if(now.Problem!=null || now.PendingPid!=0 || (now.Pid!=0 && !await StopWithIntent(s,"Maintenance stop requested")))
                         throw new IOException("Update installed. Could not verify or restore the previous offline state.");
                 }
                 updateStatus.Text=s.Name+" update verified.";UpdateLine(updateStatus.Text);

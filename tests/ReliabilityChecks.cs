@@ -149,12 +149,37 @@ class ReliabilityChecks
             form.Close();
         }
     }
+    class HttpFixture:System.Net.Http.HttpMessageHandler {
+        internal int Code;
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request,CancellationToken token){
+            if(Code==0)throw new TaskCanceledException();
+            if(Code==-1)throw new System.Net.Http.HttpRequestException("sensitive fixture text",new System.Net.Sockets.SocketException(10061));
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage((System.Net.HttpStatusCode)Code));
+        }
+    }
+    static void HttpChecks(string settings){
+        using(var form=new MainForm(settings)){
+            var field=typeof(MainForm).GetField("health",Hidden);((System.Net.Http.HttpClient)field.GetValue(form)).Dispose();
+            var handler=new HttpFixture();field.SetValue(form,new System.Net.Http.HttpClient(handler));
+            var probe=typeof(MainForm).GetMethod("ProbeHttp",Hidden);
+            Func<string,int,string> reason=(key,code)=>{
+                handler.Code=code;var task=(Task)probe.Invoke(form,new object[]{key,"http://127.0.0.1/?private-fixture",CancellationToken.None});
+                Pump(task);var evidence=task.GetType().GetProperty("Result").GetValue(task,null);
+                return (string)evidence.GetType().GetProperty("Detail",Hidden).GetValue(evidence,null);
+            };
+            foreach(int code in new[]{200,302,401,403})Check(reason("tavern",code)=="Endpoint responded.","Tavern accepts HTTP "+code);
+            Check(reason("comfy",401)=="HTTP 401." && reason("ollama",503)=="HTTP 503.","numeric rejection preserves service-specific criteria");
+            Check(reason("custom",0)=="HTTP probe timed out." && reason("custom",-1)=="Connection refused.","safe timeout and refusal reasons omit raw URL and exception");
+        }
+    }
     class ProbeForm:MainForm {
         internal Func<int,int[]> Probe;
         internal int HttpCalls;
+        internal TaskCompletionSource<bool> Delayed;
+        internal bool Responsive=true;internal int LastSuccess=int.MaxValue;
         internal ProbeForm(string s):base(s){}
         protected override int[] ListenerIds(int port){return Probe(port);}
-        protected override Task<bool> Ready(string key,string url){HttpCalls++;return Task.FromResult(true);}
+        protected override Task<bool> Ready(string key,string url,System.Threading.CancellationToken token){HttpCalls++;if(Delayed!=null){token.Register(()=>Delayed.TrySetCanceled());return Delayed.Task;}return Task.FromResult(Responsive && HttpCalls<=LastSuccess);}
         internal object Service(string key){return ((IDictionary)typeof(MainForm).GetField("services",Hidden).GetValue(this))[key];}
         internal Task Stop(string key){return (Task)typeof(MainForm).GetMethod("StopService",Hidden).Invoke(this,new[]{Service(key)});}
     }
@@ -168,15 +193,148 @@ class ReliabilityChecks
     static void Cleanup(Process p){if(!p.HasExited){p.Kill();p.WaitForExit(5000);}p.Dispose();}
     [DllImport("advapi32.dll",SetLastError=true)]
     static extern bool SetKernelObjectSecurity(IntPtr handle,int kind,byte[] descriptor);
-    static void DenyInspection(Process owned){
-        string sid=WindowsIdentity.GetCurrent().User.Value;
-        var dacl=new RawSecurityDescriptor("D:P(D;;0x1010;;;"+sid+")(A;;GA;;;"+sid+")");
+    [DllImport("advapi32.dll",SetLastError=true)]
+    static extern bool GetKernelObjectSecurity(IntPtr handle,int kind,byte[] descriptor,int length,out int required);
+    static void DenyInspection(Process owned,string mask="0x1010"){
+        var sid=WindowsIdentity.GetCurrent().User;
+        int size;
+        GetKernelObjectSecurity(owned.Handle,4,null,0,out size);
+        var original=new byte[size];
+        if(!GetKernelObjectSecurity(owned.Handle,4,original,size,out size))throw new Win32Exception(Marshal.GetLastWin32Error());
+        var dacl=new RawSecurityDescriptor(original,0);
+        dacl.DiscretionaryAcl.InsertAce(0,new CommonAce(AceFlags.None,AceQualifier.AccessDenied,Convert.ToInt32(mask,16),sid,false,null));
         var bytes=new byte[dacl.BinaryLength];dacl.GetBinaryForm(bytes,0);
         if(!SetKernelObjectSecurity(owned.Handle,4,bytes))throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+    static void PresetChecks(ProbeForm form,string dir,AppSettings cfg,Process external){
+        var model=(Workflows)typeof(MainForm).GetField("workflows",Hidden).GetValue(form);
+        var preset=model.Active;
+        Func<string,RegisteredApp> marker=name=>{
+            var file=Path.Combine(dir,name+".cmd");File.WriteAllText(file,"@echo started>"+name+".marker");
+            var app=new RegisteredApp{Name=name,Target=file,Directory=dir,Mode=MonitorMode.LaunchOnly};
+            model.Applications.Add(app);return app;
+        };
+        var first=marker("first");var later=marker("later");var independent=marker("independent");
+        preset.Members=new System.Collections.Generic.List<string>{first.Id,later.Id,"comfy",independent.Id};
+        preset.Dependencies.Add(new StartupDependency{Prerequisite="comfy",Dependent=first.Id});
+        preset.Dependencies.Add(new StartupDependency{Prerequisite="comfy",Dependent=later.Id});
+        model.Validate();Check(preset.Ordered(model).SequenceEqual(new[]{"comfy",first.Id,later.Id,independent.Id}),"stable sequential dependency order");
+        var copy=model.Copy();copy.Active.Dependencies[0].Dependent="missing";
+        Reject(()=>copy.Validate(),"invalid copied rule rejected independently");
+        copy=model.Copy();copy.Active.Dependencies.Add(copy.Active.Dependencies[0].Copy());Reject(()=>copy.Validate(),"duplicate rule rejected");
+        copy=model.Copy();copy.Active.Dependencies.Add(new StartupDependency{Prerequisite=first.Id,Dependent="comfy"});Reject(()=>copy.Validate(),"launch-only prerequisite rejected");
+        copy=model.Copy();copy.Active.Members.Add("ollama");copy.Active.Dependencies.Add(new StartupDependency{Prerequisite="ollama",Dependent="comfy"});
+        Check(copy.Active.Ordered(copy).ToList().IndexOf("ollama")<copy.Active.Ordered(copy).ToList().IndexOf("comfy"),"multi-level chain sorted");
+        copy.Active.Dependencies.Add(new StartupDependency{Prerequisite="comfy",Dependent="ollama"});Reject(()=>copy.Validate(),"circular dependencies rejected");
+        string path=Path.Combine(dir,"plan.xml");copy=model.Copy();copy.Revision=null;copy.Save(path);
+        Check(Workflows.ReadFile(path).Active.Dependencies.Count==2,"dependency persistence");
+        var good=ProfileFiles.Revision(path);File.WriteAllText(path,File.ReadAllText(path).Replace("<Prerequisite>comfy","<Prerequisite>missing"));
+        Reject(()=>Workflows.ReadFile(path),"invalid on-disk dependency graph rejected");
+        Check(ProfileFiles.Revision(path+".bak")==good,"validated workflow backup remains available");
+        var start=typeof(MainForm).GetMethod("RunPreset",Hidden);
+        Action execute=()=>Pump((Task)start.Invoke(form,null));
+        var summary=(Label)typeof(MainForm).GetField("presetProgress",Hidden).GetValue(form);
+        int reads=form.HttpCalls;
+        execute();foreach(var name in new[]{"first","later","independent"})WaitFile(Path.Combine(dir,name+".marker"));
+        Check(!external.HasExited && form.HttpCalls==reads+3 && !summary.Text.Contains("failed"),"one external prerequisite visit and fresh checks for both dependents");
+        string recovery=Directory.CreateDirectory(Path.Combine(dir,"dependencies-recovery")).FullName;
+        string recoverySettings=Path.Combine(recovery,"settings.xml"),recoveryPlan=Path.Combine(recovery,"workflows.xml");
+        File.Copy(Path.Combine(dir,"settings.xml"),recoverySettings);File.Copy(path,recoveryPlan);File.Copy(path+".bak",recoveryPlan+".bak");
+        bool reviewed;Check(!ProfileFiles.Review(recoverySettings,m=>false,out reviewed),"invalid graph cannot silently resume startup");
+        ProfileFiles.Review(recoverySettings,m=>true,out reviewed);
+        Check(reviewed && Workflows.ReadFile(recoveryPlan).Active.Dependencies.Count==2 && File.Exists(recoveryPlan+".damaged"),
+            "recovery restores validated dependencies and preserves damaged graph");
+        var miss=marker("fresh");preset.Members=new System.Collections.Generic.List<string>{"comfy",miss.Id};
+        preset.Dependencies.Clear();preset.Dependencies.Add(new StartupDependency{Prerequisite="comfy",Dependent=miss.Id});
+        cfg.StartupTimeoutSeconds=2;
+        ((AppSettings)typeof(MainForm).GetField("settings",Hidden).GetValue(form)).StartupTimeoutSeconds=2;
+        form.LastSuccess=form.HttpCalls+1;execute();
+        Check(!File.Exists(Path.Combine(dir,"fresh.marker")) && summary.Text.Contains("skipped") && !external.HasExited,
+            "fresh failed readiness blocks launch despite previously displayed Ready");
+        form.LastSuccess=int.MaxValue;
+        var skipped=marker("skipped");var survivor=marker("survivor");
+        preset.Members=new System.Collections.Generic.List<string>{skipped.Id,"ollama",survivor.Id};
+        preset.Dependencies.Clear();preset.Dependencies.Add(new StartupDependency{Prerequisite="ollama",Dependent=skipped.Id});
+        execute();WaitFile(Path.Combine(dir,"survivor.marker"));
+        Check(!File.Exists(Path.Combine(dir,"skipped.marker")) && summary.Text.Contains("skipped"),"failed prerequisite skips only the affected branch");
+        var slow=marker("slow");slow.Delay=5;var cancelled=marker("cancelled");
+        preset.Members=new System.Collections.Generic.List<string>{slow.Id,cancelled.Id};preset.Dependencies.Clear();
+        var task=(Task)start.Invoke(form,null);
+        WaitFile(Path.Combine(dir,"slow.marker"));var source=(CancellationTokenSource)typeof(MainForm).GetField("presetCancel",Hidden).GetValue(form);
+        source.Cancel();Pump(task);
+        Check(!File.Exists(Path.Combine(dir,"cancelled.marker")) && summary.Text.Contains("Cancelled") && !external.HasExited,"cancel during preset delay retains started work and prevents later launch");
+        preset.Members.Clear();model.Applications.Clear();
     }
     static int FreePort(){
         var socket=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);
         socket.Start();try{return ((System.Net.IPEndPoint)socket.LocalEndpoint).Port;}finally{socket.Stop();}
+    }
+    static void OllamaPendingChecks(string dir){
+        string exe=Path.Combine(dir,"ollama.exe");
+        File.Copy(Assembly.GetExecutingAssembly().Location,exe);
+        File.Copy(typeof(MainForm).Assembly.Location,Path.Combine(dir,"AIControlCenter.exe"));
+        bool uncertain;
+        foreach(string command in new[]{"list","serve"}){
+            var fixture=Launch(exe,command,dir);
+            try{
+                WaitFile(Path.Combine(dir,command+".entered"));
+                DenyInspection(fixture,"0x0010");
+                int found=Identity.FindPending("ollama",dir,exe,11434,out uncertain);
+                Check(!uncertain && found==(command=="serve"?fixture.Id:0) && !fixture.HasExited,"restricted Ollama fixture distinguishes "+command);
+                if(command=="serve"){
+                    DenyInspection(fixture);
+                    Check(Identity.FindPending("ollama",dir,exe,11434,out uncertain)==0 && uncertain && !fixture.HasExited,"uninspectable Ollama candidate remains protected");
+                }
+            }finally{Cleanup(fixture);}
+        }
+    }
+    static void StartupGateChecks(string path,string dir,Process background){
+        string marker=Path.Combine(dir,"tavern.launches");
+        File.WriteAllText(Path.Combine(dir,"Start.bat"),"@echo started>>tavern.launches");
+        using(var form=new ProbeForm(path)){
+            form.Probe=port=>new int[0];
+            var svc=form.Service("tavern");
+            var refresh=typeof(MainForm).GetMethod("RefreshCore",Hidden);
+            Pump((Task)refresh.Invoke(form,new object[]{CancellationToken.None}));
+            Check(svc.GetType().GetField("Status").GetValue(svc).ToString()=="Offline" &&
+                ((Button)svc.GetType().GetField("Start").GetValue(svc)).Enabled,"offline Tavern enables individual Start alongside unrelated runtime");
+            Pump((Task)typeof(MainForm).GetMethod("StartService",Hidden).Invoke(form,new[]{svc}));
+            Check(File.ReadAllLines(marker).Length==1 && !background.HasExited,"individual startup reaches launcher while unrelated process survives");
+            var model=(Workflows)typeof(MainForm).GetField("workflows",Hidden).GetValue(form);
+            var dependent=new RegisteredApp{Name="marker",Target=Path.Combine(dir,"Start.bat"),Directory=dir,Mode=MonitorMode.LaunchOnly};
+            model.Applications.Add(dependent);model.Active.Members=new System.Collections.Generic.List<string>{"tavern",dependent.Id};
+            model.Active.Dependencies.Add(new StartupDependency{Prerequisite="tavern",Dependent=dependent.Id});
+            Pump((Task)typeof(MainForm).GetMethod("RunPreset",Hidden).Invoke(form,null));
+            Check(File.ReadAllLines(marker).Length==2 && !background.HasExited,"dependency preset launches offline prerequisite once and skips dependent when fixture exits");
+        }
+    }
+    static void TavernObservationChecks(string dir,string node,string settingsPath,int port){
+        string pendingDir=Directory.CreateDirectory(Path.Combine(dir,"pending")).FullName;
+        File.WriteAllText(Path.Combine(pendingDir,"server.js"),"require('fs').writeFileSync('entered','');setInterval(()=>{},1000)");
+        var candidate=Launch(node,"server.js",pendingDir);
+        try{
+            WaitFile(Path.Combine(pendingDir,"entered"));bool uncertain;
+            Check(Identity.FindPending("tavern",pendingDir,"",port,out uncertain)==candidate.Id,"genuine pre-bind Tavern blocks duplicate launch");
+            Check(Identity.FindPending("tavern",dir,"",port,out uncertain)==0 && uncertain,"same executable and ambiguous relative server.js remain protected");
+            DenyInspection(candidate);
+            Check(Identity.FindPending("tavern",pendingDir,"",port,out uncertain)==0 && uncertain && !candidate.HasExited,"pending Tavern with denied inspection remains protected");
+        }finally{Cleanup(candidate);}
+        string foreign=Path.Combine(dir,"foreign.js");
+        File.WriteAllText(foreign,"require('http').createServer((q,r)=>r.end('fixture')).listen("+port+",'127.0.0.1',()=>require('fs').writeFileSync('foreign.bound',''))");
+        var listener=Launch(node,"foreign.js",dir);
+        try{
+            WaitFile(Path.Combine(dir,"foreign.bound"));
+            try{using(var client=new System.Net.WebClient()){client.Proxy=null;Check(client.DownloadString("http://127.0.0.1:"+port+"/")=="fixture","unrelated Node listener serves real HTTP");}}
+            catch(System.Net.WebException ex){Console.WriteLine("Fixture HTTP transport unavailable: "+ex.Status);}
+            using(var form=new ProbeForm(settingsPath)){
+                form.Probe=observed=>observed==port?new[]{listener.Id}:new int[0];
+                var svc=form.Service("tavern");
+                Pump((Task)typeof(MainForm).GetMethod("RefreshCore",Hidden).Invoke(form,new object[]{CancellationToken.None}));
+                Check(svc.GetType().GetField("Status").GetValue(svc).ToString()=="PortConflict" &&
+                    !((Button)svc.GetType().GetField("Start").GetValue(svc)).Enabled && form.HttpCalls==0,"unrelated HTTP listener blocks launch before readiness is probed");
+                Pump(form.Stop("tavern"));Check(!listener.HasExited,"unrelated HTTP listener survives action-time Stop verification");
+            }
+        }finally{Cleanup(listener);}
     }
     static void IdentityChecks(string dir,string python){
         Directory.CreateDirectory(dir);
@@ -190,6 +348,36 @@ class ReliabilityChecks
             TavernPort=FreePort(),ComfyPort=FreePort(),ManageOllama=false,ManageVpn=false,ShutdownTimeoutSeconds=2};
         var w=Workflows.Default(cfg);
         string s=Path.Combine(dir,"settings.xml");ProfileFiles.Setup(s,Path.Combine(dir,"workflows.xml"),cfg,w);
+        OllamaPendingChecks(other);
+        bool uncertain;
+        Check(Identity.FindPending("tavern",dir,"",cfg.TavernPort,out uncertain)==0 && !uncertain,"offline Tavern has no candidate");
+        File.WriteAllText(Path.Combine(dir,"background.js"),"require('fs').writeFileSync('background.node','1');setInterval(()=>{},1000)");
+        File.WriteAllText(Path.Combine(dir,"background.py"),"import time;open('background.python','w').close();time.sleep(120)");
+        string alternateNode=Path.Combine(other,"node.exe");
+        File.Copy(node,alternateNode);
+        File.Copy(Path.Combine(dir,"background.js"),Path.Combine(other,"server.js"));
+        var otherRuntime=Launch(alternateNode,"server.js",other);
+        try{
+            WaitFile(Path.Combine(other,"background.node"));
+            Check(Identity.FindPending("tavern",dir,"",cfg.TavernPort,out uncertain)==0 && !uncertain &&
+                !otherRuntime.HasExited,"different Node image with relative server.js cannot block offline Tavern");
+            DenyInspection(otherRuntime,"0x0010");
+            StartupGateChecks(s,dir,otherRuntime);
+        }finally{Cleanup(otherRuntime);}
+        var backgroundNode=Launch(node,"background.js",dir);
+        var backgroundPython=Launch(python,"background.py",dir);
+        try{
+            WaitFile(Path.Combine(dir,"background.node"));WaitFile(Path.Combine(dir,"background.python"));
+            Check(Identity.FindPending("tavern",dir,"",cfg.TavernPort,out uncertain)==0 && !uncertain,"unrelated Node entry point excluded");
+            DenyInspection(backgroundNode,"0x0010");
+            DenyInspection(backgroundPython,"0x0010");
+            Check(Identity.FindPending("tavern",dir,"",cfg.TavernPort,out uncertain)==0 && !uncertain,"unrelated Node denied VM read does not block Tavern");
+            Check(Identity.FindPending("comfy",dir,python,cfg.ComfyPort,out uncertain)==0 && !uncertain,"unrelated Python denied VM read does not block ComfyUI");
+            DenyInspection(backgroundNode);
+            Check(Identity.FindPending("tavern",dir,"",cfg.TavernPort,out uncertain)==0 && uncertain,"fully opaque same-name Node cannot authorize duplicate startup");
+            Check(!backgroundNode.HasExited && !backgroundPython.HasExited,"unrelated restricted fixture processes survive the scan");
+        }finally{Cleanup(backgroundNode);Cleanup(backgroundPython);}
+        TavernObservationChecks(dir,node,s,cfg.TavernPort);
         var n=Launch(node,"server.js --port "+cfg.TavernPort,dir);
         Process p=null,child=null;
         try{
@@ -208,6 +396,32 @@ class ReliabilityChecks
                     !p.HasExited && !alternate.HasExited,"two simultaneous external servers distinguished by explicit port");
             }finally{Cleanup(alternate);}
             using(var form=new ProbeForm(s)){
+                var refresh=typeof(MainForm).GetMethod("RefreshCore",Hidden);
+                var state=form.Service("comfy");var status=state.GetType().GetField("Status");
+                form.Probe=port=>port==cfg.TavernPort?new[]{n.Id}:port==cfg.ComfyPort?new[]{p.Id}:new int[0];
+                Action sample=()=>Pump((Task)refresh.Invoke(form,new object[]{CancellationToken.None}));
+                sample();
+                var tavern=form.Service("tavern");
+                Check(tavern.GetType().GetField("Status").GetValue(tavern).ToString()=="Ready" &&
+                    !((Button)tavern.GetType().GetField("Start").GetValue(tavern)).Enabled && !n.HasExited,"external Tavern is Ready and blocks duplicate launch");
+                form.Probe=port=>port==cfg.ComfyPort?new[]{p.Id}:new int[0];
+                form.Responsive=false;sample();Check(status.GetValue(state).ToString()=="Ready","one miss retains Ready");
+                sample();Check(status.GetValue(state).ToString()=="Unresponsive" && ((Button)state.GetType().GetField("Stop").GetValue(state)).Enabled,"verified unresponsive service can be stopped");
+                form.Responsive=true;sample();Check(status.GetValue(state).ToString()=="Ready","readiness recovers on one success");
+                form.Delayed=new TaskCompletionSource<bool>();var cancel=new CancellationTokenSource();
+                int calls=form.HttpCalls;var pending=(Task)refresh.Invoke(form,new object[]{cancel.Token});
+                var wait=Stopwatch.StartNew();while(form.HttpCalls==calls && wait.ElapsedMilliseconds<5000){Application.DoEvents();Thread.Sleep(5);}
+                cancel.Cancel();try{Pump(pending);}catch(OperationCanceledException){}
+                Check(pending.IsCanceled && status.GetValue(state).ToString()=="Ready","cancelled background result cannot overwrite health");
+                form.Delayed=null;cancel.Dispose();
+                var active=Process.GetCurrentProcess();
+                var cpu=active.TotalProcessorTime;long memory=active.PrivateMemorySize64;
+                var duration=Stopwatch.StartNew();int beforeCalls=form.HttpCalls;
+                for(int i=0;i<20;i++)sample();
+                active.Refresh();Console.WriteLine("MEASURE 20 serial fixture passes: "+duration.ElapsedMilliseconds+" ms elapsed, "+
+                    (active.TotalProcessorTime-cpu).TotalMilliseconds+" ms process CPU, "+(active.PrivateMemorySize64-memory)+" private byte delta, "+(form.HttpCalls-beforeCalls)+" HTTP stand-ins.");
+                active.Dispose();
+                PresetChecks(form,dir,cfg,p);
                 int observations=0;
                 form.Probe=port=>new[]{++observations==1?n.Id:child.Id};
                 Pump(form.Stop("tavern"));
@@ -228,9 +442,9 @@ class ReliabilityChecks
                 int deniedPort=FreePort();var denied=Launch(python,"-B main.py --port "+deniedPort,dir);
                 try{
                     WaitFile(Path.Combine(dir,"entered"));
-                    Check(Identity.Matches(denied,"comfy",dir,python),"pre-bind fixture is verifiable before permission denial");
+                    Check(Identity.FindPending("comfy",dir,python,deniedPort,out uncertain)==denied.Id && Identity.Matches(denied,"comfy",dir,python),"genuine pre-bind ComfyUI fixture is verifiable before permission denial");
                     DenyInspection(denied);
-                    Check(!File.Exists(Path.Combine(dir,"python.ready")) && Identity.PendingServer("comfy",dir,python,deniedPort)!=denied.Id &&
+                    Check(!File.Exists(Path.Combine(dir,"python.ready")) && Identity.FindPending("comfy",dir,python,deniedPort,out uncertain)==0 && uncertain &&
                         !denied.HasExited,"pre-bind scan skips inspection-denied process");
                     File.WriteAllText(Path.Combine(dir,"release-bind"),"");WaitFile(Path.Combine(dir,"python.ready"));
                     var svc=form.Service("comfy");svc.GetType().GetField("Port").SetValue(svc,deniedPort);
@@ -249,8 +463,9 @@ class ReliabilityChecks
         }finally{if(p!=null)Cleanup(p);Cleanup(n);if(child!=null)Cleanup(child);}
     }
     [STAThread] static int Main(string[] args){
+        if(args.Length==1 && (args[0]=="serve" || args[0]=="list")){File.WriteAllText(args[0]+".entered","");Thread.Sleep(120000);return 0;}
         try{Config(Directory.CreateDirectory(Path.Combine(args[0],"config")).FullName);
-            StartupCheck(Path.Combine(args[0],"startup"));
+            StartupCheck(Path.Combine(args[0],"startup"));HttpChecks(Path.Combine(args[0],"startup","settings.xml"));
             IdentityChecks(Path.Combine(args[0],"process"),args[1]);
             Console.WriteLine(passed+" reliability checks passed.");return 0;
         }catch(Exception ex){Console.Error.WriteLine(ex);return 1;}

@@ -29,7 +29,7 @@ require('http').createServer((req,res)=>res.end('fixture')).listen(port,'127.0.0
 '@
     Set-Content "$fixtureDir\server.js" $js
     Set-Content "$fixtureDir\different.js" $js
-    & $compiler '/nologo' '/platform:x64' "/reference:$fixtureDir\AIControlCenter.exe" '/reference:System.Windows.Forms.dll' '/reference:System.Drawing.dll' "/out:$fixtureDir\Integration.exe" "$PSScriptRoot\Integration.cs" "$PSScriptRoot\Features.cs" "$PSScriptRoot\WorkflowChecks.cs" "$PSScriptRoot\Portability.cs" "$PSScriptRoot\SecurityChecks.cs"
+    & $compiler '/nologo' '/platform:x64' "/reference:$fixtureDir\AIControlCenter.exe" /reference:System.Net.Http.dll '/reference:System.Windows.Forms.dll' '/reference:System.Drawing.dll' "/out:$fixtureDir\Integration.exe" "$PSScriptRoot\Integration.cs" "$PSScriptRoot\Features.cs" "$PSScriptRoot\WorkflowChecks.cs" "$PSScriptRoot\Portability.cs" "$PSScriptRoot\SecurityChecks.cs"
     if($LASTEXITCODE){throw 'Test harness compilation failed.'}
     & "$fixtureDir\Integration.exe" $fixtureDir
     if($LASTEXITCODE){throw "Integration tests failed. Fixture folder: $fixtureDir"}

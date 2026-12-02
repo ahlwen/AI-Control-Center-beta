@@ -15,6 +15,26 @@ namespace AIControlCenter
         [DllImport("ntdll")] static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr buffer, int size, out int written);
         [DllImport("kernel32", SetLastError=true)] static extern IntPtr OpenProcess(int access, bool inherit, int pid);
         [DllImport("kernel32")] static extern bool CloseHandle(IntPtr handle);
+        [DllImport("kernel32", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern bool QueryFullProcessImageName(IntPtr handle,int flags,System.Text.StringBuilder image,ref int size);
+
+        // Image lookup for duplicate prevention needs no access to process memory.
+        static string PendingImage(int pid)
+        {
+            IntPtr handle=OpenProcess(0x1000,false,pid);
+            if(handle==IntPtr.Zero)throw new Win32Exception(Marshal.GetLastWin32Error());
+            try{
+                int size=512;
+                var image=new System.Text.StringBuilder(size);
+                if(!QueryFullProcessImageName(handle,0,image,ref size)){
+                    int error=Marshal.GetLastWin32Error();
+                    if(error!=122)throw new Win32Exception(error);
+                    size=32768;image.EnsureCapacity(size);
+                    if(!QueryFullProcessImageName(handle,0,image,ref size))throw new Win32Exception(Marshal.GetLastWin32Error());
+                }
+                return image.ToString();
+            }finally{CloseHandle(handle);}
+        }
         [DllImport("kernel32")] static extern bool ReadProcessMemory(IntPtr handle, IntPtr address, byte[] bytes, int size, out IntPtr read);
         [DllImport("shell32", CharSet=CharSet.Unicode)] static extern IntPtr CommandLineToArgvW(string cmd, out int count);
         [DllImport("kernel32")] static extern IntPtr LocalFree(IntPtr memory);
@@ -167,25 +187,62 @@ namespace AIControlCenter
         // This scan only prevents a second launch. Shutdown always requires a verified listener.
         internal static int PendingServer(string key,string directory,string executable,int port)
         {
+            bool uncertain;
+            return FindPending(key,directory,executable,port,out uncertain);
+        }
+        internal static int FindPending(string key,string directory,string executable,int port,out bool uncertain){
+            string detail;
+            int pid=ScanPending(key,directory,executable,port,out detail);
+            uncertain=pid==0 && detail!=null;
+            return pid;
+        }
+        internal static int ScanPending(string key,string directory,string executable,int port,out string detail){
+            detail=null;
             string name=key=="tavern"?"node":Path.GetFileNameWithoutExtension(executable);
             foreach(Process candidate in Process.GetProcessesByName(name))
             using(candidate)
             {
                 try
                 {
-                    if(!Matches(candidate,key,directory,executable)) continue;
+                    string image=PendingImage(candidate.Id);
+                    if(key=="tavern"){
+                        string node=Discovery.OnPath("node.exe");
+                        if(String.IsNullOrEmpty(node)){detail="Cannot locate the configured Node runtime to check a pending instance.";continue;}
+                        if(!Same(image,node))continue;
+                    }else if(key=="comfy"){
+                        if(!PythonMatches(image,executable))continue;
+                    }else if(!Same(image,executable))continue;
+
                     string[] args=Arguments(candidate.Id);
                     int index=Array.IndexOf(args,"--port");
-                    if(index>=0 && index+1<args.Length && args[index+1]!=port.ToString()) continue;
-                    return candidate.Id;
+                    if(index>=0 && index+1<args.Length && args[index+1]!=port.ToString())continue;
+                    if(key=="ollama"){
+                        if(args.Length>=2 && args[1]=="serve")return candidate.Id;
+                        continue;
+                    }
+                    int script=1;
+                    if(key=="comfy")while(script<args.Length && new[]{"-u","-s","-E","-I","-B","-O"}.Contains(args[script]))script++;
+                    if(script>=args.Length || args[script].StartsWith("-"))continue;
+                    string entry=args[script],expected=Path.Combine(directory,key=="comfy"?"main.py":"server.js");
+                    if(Path.IsPathRooted(entry)){
+                        if(Same(entry,expected))return candidate.Id;
+                        continue;
+                    }
+                    if(!String.Equals(Path.GetFileName(entry),Path.GetFileName(expected),StringComparison.OrdinalIgnoreCase))continue;
+                    if(Same(Path.Combine(DirectoryOf(candidate.Id),entry),expected))return candidate.Id;
+                    // A matching relative entry point may have changed its directory after launch.
+                    if(detail==null)detail="PID "+candidate.Id+" uses a matching relative entry point, but its service directory cannot be confirmed.";
                 }
                 catch(InvalidOperationException) { }
                 catch(ArgumentException) { }
-                catch(Win32Exception) { }
-                catch(IOException) { }
-                catch(UnauthorizedAccessException) { }
+                catch(Win32Exception) { if(detail==null)detail=PendingAccessDetail(candidate.Id); }
+                catch(IOException) { if(detail==null)detail=PendingAccessDetail(candidate.Id); }
+                catch(UnauthorizedAccessException) { if(detail==null)detail=PendingAccessDetail(candidate.Id); }
             }
             return 0;
+        }
+        static string PendingAccessDetail(int pid){
+            return "Cannot verify possible service PID "+pid+" before it opens the port. Check this process before starting another instance.";
         }
         internal static bool Graceful(Process process)
         {

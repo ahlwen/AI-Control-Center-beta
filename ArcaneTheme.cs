@@ -35,9 +35,9 @@ namespace AIControlCenter
         internal static Color Status(string state)
         {
             switch (state) {
-                case "Online": case "Running": return Cyan;
-                case "Offline": return Inactive;
-                case "Error": return Error;
+                case "Ready": case "Connected": case "Online": case "Running": return Cyan;
+                case "Disconnected": case "Not Configured": case "Offline": return Inactive;
+                case "Port Conflict": case "Error": return Error;
                 default: return Warning;
             }
         }

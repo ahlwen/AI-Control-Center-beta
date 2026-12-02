@@ -22,10 +22,10 @@ class HarnessForm:MainForm
             Console.WriteLine("Restricted host: fixture PID registration replaces Windows TCP table.");
         }
     }
-    protected override Task<bool> Ready(string key,string url)
+    protected override Task<bool> Ready(string key,string url,System.Threading.CancellationToken token)
     {
         if(key=="custom" && WorkflowPort>0)return Task.FromResult(WorkflowHealthy);
-        if(!substitute) return base.Ready(key,url);
+        if(!substitute) return base.Ready(key,url,token);
         // Restricted-host transport: fixtures register only after successfully binding.
         if(key=="ollama" && File.Exists(Path.Combine(folder,"ollama.exit")))
             File.WriteAllText(Path.Combine(folder,"release"),"");
@@ -127,17 +127,17 @@ partial class Integration
         await Call("Run",new Func<Task>(()=>Call("StartGroup",false)));
         var toggles=(System.Collections.Generic.Dictionary<string,CheckBox>)Field("switches");
         Check(((Button)Field("allStart")).Text=="Start All (3)" && State("comfy")=="Offline" && Button("comfy","Start").Enabled,"default selection excludes ComfyUI");
-        Check(State("ollama")=="Online" && State("tavern")=="Online" && form.Daemon=="Running","default Start All launches selected services and wakes daemon");
+        Check(State("ollama")=="Ready" && State("tavern")=="Ready" && form.Daemon=="Running","default Start All launches selected services and wakes daemon");
         await Call("LaunchTray");
         Check(File.ReadAllLines(Path.Combine(dir,"tray.starts")).Length==1,"real fixture tray launch and duplicate suppression");
         await Call("StartService",servers["comfy"]);
-        Check(Count("comfy")==1 && State("comfy")=="Online","manual start works for excluded service");
+        Check(Count("comfy")==1 && State("comfy")=="Ready","manual start works for excluded service");
         await Call("StartService",servers["comfy"]);
         Check(Count("comfy")==1,"repeat start suppressed");
         await Call("StopService",servers["comfy"]);
         foreach(var toggle in toggles.Values)toggle.Checked=false;
         await Call("StartGroup",false);
-        Check(!((Button)Field("allStart")).Enabled && ((Button)Field("allStart")).Text=="Start All (0)" && State("tavern")=="Online" && Count("comfy")==1,"zero selection is inert");
+        Check(!((Button)Field("allStart")).Enabled && ((Button)Field("allStart")).Text=="Start All (0)" && State("tavern")=="Ready" && Count("comfy")==1,"zero selection is inert");
         toggles["comfy"].Checked=true;
         using(var reopened=new HarnessForm(Path.Combine(dir,"settings.xml")))
         {
@@ -157,14 +157,20 @@ partial class Integration
                 await WaitState("comfy","Starting");
                 Check(!Button("comfy","Start").Enabled && !Button("comfy","Stop").Enabled,"external pre-bind startup disables both controls");
                 await Call("StartService",servers["comfy"]);
-                Check(Count("comfy")==3 && State("comfy")=="Online","no duplicate during external startup");
+                Check(Count("comfy")==3 && State("comfy")=="Ready","no duplicate during external startup");
                 await Call("StopService",servers["comfy"]);
             } finally { File.Delete(Path.Combine(dir,"delay-bind")); if(!warming.HasExited) warming.Kill(); }
         }
         using(var unrelated=External("tavern",true))
         {
             try {
-                await WaitState("tavern","Error");
+                await WaitState("tavern","PortConflict");
+                using(var client=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{UseProxy=false})){
+                    try{
+                        string body=await client.GetStringAsync("http://127.0.0.1:"+Port("tavern")+"/");
+                        Check(body=="fixture","unrelated listener serves successful loopback HTTP");
+                    }catch(System.Net.Http.HttpRequestException ex){Console.WriteLine("Host restricted fixture HTTP transport: "+ex.GetBaseException().GetType().Name);}
+                }
                 await Call("StartService",servers["tavern"]);
                 await Call("StopService",servers["tavern"]);
                 Check(!unrelated.HasExited && !Button("tavern","Start").Enabled && !Button("tavern","Stop").Enabled,"unrelated Node listener protected");
@@ -174,7 +180,7 @@ partial class Integration
         using(var ext=External(k,false))
         {
             try {
-                await WaitState(k,"Online");
+                await WaitState(k,"Ready");
                 await Call("StopService",servers[k]);
                 Check(ext.WaitForExit(3000) && State(k)=="Offline","verified external stop: "+k);
             } finally { if(!ext.HasExited) ext.Kill(); }
@@ -182,16 +188,18 @@ partial class Integration
         using(var ext=External("comfy",false))
         {
             try {
-                await WaitState("comfy","Online");
+                await WaitState("comfy","Ready");
                 ext.Kill(); ext.WaitForExit();
                 await WaitState("comfy","Offline");
                 Check(Button("comfy","Start").Enabled,"external stop detected");
+                Check(((Label)servers["comfy"].GetType().GetField("Detail").GetValue(servers["comfy"])).Text.Contains("no longer listening"),
+                    "external disappearance reported without an exit code");
             } finally { if(!ext.HasExited) ext.Kill(); }
         }
         using(var ext=External("ollama",false))
         {
             try {
-                await WaitState("ollama","Online");
+                await WaitState("ollama","Ready");
                 File.WriteAllText(Path.Combine(dir,"ollama.exit"),"");
                 await Call("StopService",servers["ollama"]);
                 Check(ext.WaitForExit(3000) && State("ollama")=="Offline","exit during shutdown reconciled");
@@ -203,6 +211,16 @@ partial class Integration
         await Call("Run",new Func<Task>(async ()=>{second=true; await Task.Yield();}));
         Check(!second && !((Button)Field("allStart")).Enabled,"overlapping operations blocked");
         gate.SetResult(true); await first;
+        await Call("StartService",servers["ollama"]);
+        var owned=(Process)servers["ollama"].GetType().GetField("Root").GetValue(servers["ollama"]);
+        File.WriteAllText(Path.Combine(dir,"release"),"");
+        Check(owned.WaitForExit(4000),"tracked fixture exits independently");
+        File.Delete(Path.Combine(dir,"release"));await WaitState("ollama","Offline");
+        Check(((Label)servers["ollama"].GetType().GetField("Detail").GetValue(servers["ollama"])).Text.Contains("Tracked service exited (code 0)"),
+            "tracked process exit reported with verified exit code");
+        await Call("StartService",servers["comfy"]);await Call("StopWithIntent",servers["comfy"],"Controller restart requested");
+        Check(((Label)servers["comfy"].GetType().GetField("Detail").GetValue(servers["comfy"])).Text.Contains("Controller restart requested"),
+            "requested restart intent survives target exit");
         await Call("StartGroup",false);
         typeof(MainForm).GetMethod("SaveSettings",Hidden).Invoke(form,null);
         Check(File.ReadAllText(Path.Combine(dir,"settings.xml")).Contains("<StopOnExit>true</StopOnExit>"),"saved v1 setting name retained");

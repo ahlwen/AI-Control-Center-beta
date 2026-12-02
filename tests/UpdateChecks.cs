@@ -15,8 +15,8 @@ class UpdateChecks
     static void Check(bool v,string label){if(!v)throw new Exception(label);Console.WriteLine("PASS "+label);passed++;}
     static void Reject(Action f,string label){try{f();}catch(Exception){Check(true,label);return;}throw new Exception("Accepted "+label);}
     static MemoryStream Bytes(string s){return new MemoryStream(Encoding.UTF8.GetBytes(s));}
-    static readonly Version Installed=new Version(1,9,1,0);
-    const string tag="v1.9.2", name="AI-Control-Center-v1.9.2-Windows-x64.zip";
+    static readonly Version Installed=new Version(1,10,0,0);
+    const string tag="v1.10.1", name="AI-Control-Center-v1.10.1-Windows-x64.zip";
     static string Asset(string file,string digest,int size){
         return "{\"name\":\""+file+"\",\"digest\":\"sha256:"+digest+"\",\"size\":"+size+",\"state\":\"uploaded\",\"browser_download_url\":\"https://github.com/"+ReleaseFeed.Repo+"/releases/download/"+tag+"/"+file+"\"}";
     }
@@ -104,8 +104,8 @@ class UpdateChecks
         Check(Enum.GetValues(typeof(UpdatePreference)).Cast<UpdatePreference>().All(m=>MainForm.InstallAtExit(m,true)==(m==UpdatePreference.InstallOnExit) && !MainForm.InstallAtExit(m,false)),"only explicit opt-in installs a complete package on exit");
         Reject(()=>UpdateInstall.RequireSpace(32*1024*1024),"insufficient disk space fixture");
         var install=new UpdateInstall(root);Directory.CreateDirectory(install.Stage);
-        string config=Path.Combine(root,".acc-preview","settings.xml");
-        string prefs=ReleaseFeed.FileHash(config),presets=ReleaseFeed.FileHash(Path.Combine(root,".acc-preview","workflows.xml"));
+        string config=Path.Combine(root,"fixture-profile","settings.xml");
+        string prefs=ReleaseFeed.FileHash(config),presets=ReleaseFeed.FileHash(Path.Combine(root,"fixture-profile","workflows.xml"));
         var dir=Path.Combine(root,"checks");Directory.CreateDirectory(dir);
         string source=Path.Combine(dir,"fixture.zip");MakePackage(source,newer,null);
         string digest=ReleaseFeed.FileHash(source),line=digest+"  "+name+"\n";
@@ -113,9 +113,9 @@ class UpdateChecks
         string json="{\"tag_name\":\""+tag+"\",\"draft\":false,\"prerelease\":false,\"body\":\"fixture notes\",\"assets\":["+
             Asset(name,digest,payload.Length)+","+Asset(name+".sha256",digest,line.Length)+"]}";
         var release=Parse(json);
-        Check(release.Version==new Version(1,9,2,0) && release.body=="fixture notes","new stable release and notes");
-        Check(Parse(json.Replace(tag,"v1.9.1"))==null && Parse(json.Replace(tag,"v1.7.99"))==null,"equal and older releases skipped");
-        Check(Parse(json.Replace(tag,"v1.10.0")).Version>Installed,"numeric minor version comparison");
+        Check(release.Version==new Version(1,10,1,0) && release.body=="fixture notes","new stable release and notes");
+        Check(Parse(json.Replace(tag,"v1.10.0"))==null && Parse(json.Replace(tag,"v1.7.99"))==null,"equal and older releases skipped");
+        Check(Parse(json.Replace(tag,"v1.11.0")).Version>Installed,"numeric minor version comparison");
         Check(Parse(json.Replace("\"draft\":false","\"draft\":true"))==null && Parse(json.Replace("\"prerelease\":false","\"prerelease\":true"))==null,"draft and prerelease ignored");
         Reject(()=>Parse(json.Replace("github.com/","example.invalid/")),"untrusted asset URL");
         Reject(()=>Parse(json.Replace("sha256:","md5:")),"invalid API digest");
@@ -153,7 +153,7 @@ class UpdateChecks
         Reject(()=>install.Apply(release,candidate,()=>true),"second transaction while recovery pending");
         install.Recover();
         byte[] fixtureSettings=File.ReadAllBytes(config);
-        try{File.WriteAllText(config,"<invalid");Reject(()=>install.Apply(release,candidate,()=>install.Boot(true,true)),"actual replacement startup failure rolls back");}
+        try{File.WriteAllText(config,"<invalid");Reject(()=>install.Apply(release,candidate,()=>install.Boot(true)),"actual replacement startup failure rolls back");}
         finally{File.WriteAllBytes(config,fixtureSettings);}
         Check(old==ReleaseFeed.FileHash(install.Target),"previous executable restored byte for byte");
         install.Unpack(install.Package,release,candidate);
@@ -161,13 +161,13 @@ class UpdateChecks
         File.Replace(candidate,install.Target,install.Backup);install.Recover();
         Check(old==ReleaseFeed.FileHash(install.Target),"interrupted swap recovered");
         install.Unpack(install.Package,release,candidate);
-        install.Apply(release,candidate,()=>install.Boot(true,true));
-        Check(ReleaseFeed.FileHash(install.Target)==ReleaseFeed.FileHash(Path.Combine(newer,"AIControlCenter.exe")) && old==ReleaseFeed.FileHash(install.Backup),"actual Windows v1.9.1 to v1.9.2 swap and native startup acknowledgement");
-        Check(install.Boot(true,false),"actual restarted Windows application confirmed readiness and stayed open");
+        install.Apply(release,candidate,()=>install.Boot(true));
+        Check(ReleaseFeed.FileHash(install.Target)==ReleaseFeed.FileHash(Path.Combine(newer,"AIControlCenter.exe")) && old==ReleaseFeed.FileHash(install.Backup),"actual Windows v1.10.0 to v1.10.1 swap and native startup acknowledgement");
+        Check(install.Boot(false),"actual restarted Windows application confirmed readiness and stayed open");
         foreach(var instance in System.Diagnostics.Process.GetProcessesByName("AIControlCenter")){
             using(instance){try{if(String.Equals(instance.MainModule.FileName,install.Target,StringComparison.OrdinalIgnoreCase)){instance.Kill();instance.WaitForExit();}}catch(System.ComponentModel.Win32Exception){}}
         }
-        Check(prefs==ReleaseFeed.FileHash(config) && presets==ReleaseFeed.FileHash(Path.Combine(root,".acc-preview","workflows.xml")),"settings and presets preserved byte for byte");
+        Check(prefs==ReleaseFeed.FileHash(config) && presets==ReleaseFeed.FileHash(Path.Combine(root,"fixture-profile","workflows.xml")),"settings and presets preserved byte for byte");
         Reject(()=>install.Apply(release,candidate,()=>true),"install equal version refused");
         release.Version=new Version(1,7,0,0);Reject(()=>install.Apply(release,candidate,()=>true),"downgrade refused");
         foreach(var entry in new[]{"../escape","C:/escape","AIControlCenter.exe"}){

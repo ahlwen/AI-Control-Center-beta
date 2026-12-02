@@ -14,9 +14,9 @@ using System.Windows.Forms;
 using System.Xml.Serialization;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Integration")]
-[assembly: System.Reflection.AssemblyVersion("1.9.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.9.1")]
-[assembly: System.Reflection.AssemblyFileVersion("1.9.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.10.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.10.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.10.0.0")]
 namespace AIControlCenter
 {
     internal static class Branding
@@ -69,7 +69,7 @@ namespace AIControlCenter
 
     public partial class MainForm : Form
     {
-        enum State { Offline, Starting, Online, Stopping, Error }
+        internal enum State { Offline, Starting, Ready, Unresponsive, PortConflict, Unknown, Stopping, NotConfigured, NotInstalled, Error }
         class Service
         {
             public string Key, Name, Url, WorkingDirectory, Executable, Arguments;
@@ -77,7 +77,11 @@ namespace AIControlCenter
             public State Status = State.Offline;
             public Process Root;
             public Button Start, Stop, Restart;
-            public DateTime? WaitSince;
+            public readonly HealthHistory History=new HealthHistory();
+            public string ConfigKey, StartupFailure, LastLogged, ExitDetail, Intent;
+            public int LastPid;public long LastBirth, RootBirth;
+            public bool WrapperExitLogged;
+            public int ConfigGeneration;
             public bool Free, Verified;
             public string Error = "";
             public TextBox Log;
@@ -106,12 +110,10 @@ namespace AIControlCenter
             fresh=!File.Exists(settingsPath); settings = LoadSettings(); LoadTheme(); workflows=Workflows.Load(WorkflowPath,settings); LocateVpn=ConfiguredVpn;
             Icon = Branding.ApplicationIcon;
             Text = ReleaseTitle;
-#if RELIABILITY_DEV
-            Text += " - Reliability Test";
-#endif
             MinimumSize = new Size(930, 660); Size = new Size(1080, 780);
             AutoScaleMode=AutoScaleMode.Font; StartPosition = FormStartPosition.CenterScreen; BackColor = ArcaneTheme.Background; ForeColor = ArcaneTheme.Text;
             Font = new Font("Segoe UI", 9F); BuildServices(); ApplyServiceSettings(); BuildUI(); ApplySurface(); ControlsForState();
+            Disposed+=delegate{CancelBackground();if(presetCancel!=null)presetCancel.Cancel();health.Dispose();};
             refreshTimer.Interval=2500;
             refreshTimer.Tick+=async delegate { await Tick(); };
             Shown+=async delegate {
@@ -153,7 +155,7 @@ namespace AIControlCenter
             var actions=new FlowLayoutPanel {WrapContents=false,Dock=DockStyle.Fill,Margin=Padding.Empty};
             var shortcuts=new FlowLayoutPanel {AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,Anchor=AnchorStyles.Top|AnchorStyles.Right,Margin=new Padding(12,0,0,0)};
             toolbar.Controls.Add(actions,0,0);toolbar.Controls.Add(shortcuts,1,0);root.Controls.Add(toolbar,0,1);
-            allStart=MakeButton("Start All",ButtonRole.Primary,112); allStart.Click+=async delegate { await Run(()=>StartGroup(false)); }; actions.Controls.Add(allStart);
+            allStart=MakeButton("Start All",ButtonRole.Primary,112); allStart.Click+=async delegate { if(presetCancel!=null){presetCancel.Cancel();return;}await Run(()=>StartGroup(false)); }; actions.Controls.Add(allStart);
             allStop=MakeButton("Stop All",ButtonRole.Danger,112); allStop.Click+=async delegate { await Run(async delegate { if(ConfirmStop("all servers and Tailscale remote access")) await StopAllManaged(); }); }; actions.Controls.Add(allStop);
             Button openT=MakeButton("Open SillyTavern",ButtonRole.Secondary,154); openT.Click+=delegate { OpenFrontend(services["tavern"]); }; shortcuts.Controls.Add(openT);
             Button openC=MakeButton("Open ComfyUI",ButtonRole.Secondary,135); openC.Click+=delegate { OpenFrontend(services["comfy"]); }; shortcuts.Controls.Add(openC);
@@ -175,7 +177,7 @@ namespace AIControlCenter
             s.StatusLabel=new ArcaneStatusIndicator { Text="● Offline", AutoSize=true, Font=new Font("Segoe UI Semibold",13F), ForeColor=Color.Silver, Margin=new Padding(0,0,32,0) }; line.Controls.Add(s.StatusLabel);
             Button start=s.Start=MakeButton("Start",ButtonRole.Success,82); start.Click+=async delegate { await Run(()=>StartService(s)); }; line.Controls.Add(start);
             Button stop=s.Stop=MakeButton("Stop",ButtonRole.Danger,82); stop.Click+=async delegate { await Run(async delegate { if(ConfirmStop(s.Name)) await StopService(s); }); }; line.Controls.Add(stop);
-            Button restart=s.Restart=MakeButton("Restart",ButtonRole.Secondary,92); restart.Click+=async delegate { await Run(async delegate { if(ConfirmStop(s.Name) && await StopService(s)) await StartService(s); }); }; line.Controls.Add(restart); panel.Controls.Add(line,0,0);
+            Button restart=s.Restart=MakeButton("Restart",ButtonRole.Secondary,92); restart.Click+=async delegate { await Run(async delegate { if(ConfirmStop(s.Name) && await StopWithIntent(s,"Controller restart requested")) await StartService(s); }); }; line.Controls.Add(restart); panel.Controls.Add(line,0,0);
             s.Detail=new Label { Text="127.0.0.1:"+s.Port, AutoSize=true, ForeColor=Color.Silver, Dock=DockStyle.Fill }; panel.Controls.Add(s.Detail,0,1);
             var logTitle=ArcaneTheme.Heading("Service log"); panel.Controls.Add(logTitle,0,2);
             s.Log=new ArcaneLogView { Dock=DockStyle.Fill, Multiline=true, ReadOnly=true, ScrollBars=ScrollBars.Vertical, BackColor=Color.FromArgb(14,17,22), ForeColor=Color.FromArgb(210,218,228), BorderStyle=BorderStyle.FixedSingle, Font=new Font("Consolas",9F) }; panel.Controls.Add(s.Log,0,3);
@@ -248,6 +250,7 @@ namespace AIControlCenter
         int ParseRange(string x,int d,int min,int max) { int n; return Int32.TryParse(x,out n)&&n>=min&&n<=max?n:d; }
         void ApplyServiceSettings()
         {
+            CancelBackground();
             foreach(Service svc in services.Values)
             {
                 string k=svc.Key;
@@ -259,6 +262,8 @@ namespace AIControlCenter
                     string args=k=="comfy"?settings.ComfyArgs:k=="ollama"?settings.OllamaArgs:settings.TavernArgs;
                     svc.Arguments=(k=="comfy"?"\""+Path.Combine(settings.ComfyDirectory??"","main.py")+"\" ":"")+(args??"").Replace("{port}",svc.Port.ToString());
                 } catch(ArgumentException){svc.Executable="";svc.WorkingDirectory="";}
+                string signature=String.Join("\0",settings.Root(k),svc.Executable,svc.WorkingDirectory,svc.Arguments,svc.Url,settings.Managed(k).ToString(),k=="tavern"?settings.TavernStartup:"");
+                if(svc.ConfigKey!=signature){svc.ConfigKey=signature;svc.ConfigGeneration++;svc.History.Reset();svc.StartupFailure=null;svc.LastPid=0;svc.ExitDetail=null;svc.Intent=null;}
             }
         }
         bool Configure(bool first,bool scan)
@@ -274,13 +279,14 @@ namespace AIControlCenter
                     if(!include[i])next.Active.Members.Remove(key);
                     else if(!next.Active.Members.Contains(key))next.Active.Members.Add(key);
                 }
+                if(!ConfirmRemovedRules(next))return false;
                 try{ProfileFiles.Setup(settingsPath,WorkflowPath,draft,next);}
                 catch(Exception ex){MessageBox.Show(this,"Could not complete setup. Reopen to review any pending save. "+ex.Message,Text);return false;}
                 settings=draft;workflows=next;ApplyServiceSettings();BindWorkflows();ControlsForState();return true;
             }
         }
         void SetState(Service s,State state,string detail)
-        { s.Status=state;if(s.StatusLabel!=null){s.StatusLabel.Text=state.ToString();s.StatusLabel.ForeColor=ArcaneTheme.Status(state.ToString());}if(s.Detail!=null)s.Detail.Text="127.0.0.1:"+s.Port+(String.IsNullOrEmpty(detail)?"":"   •   "+detail); }
+        { s.Status=state;if(s.StatusLabel!=null){s.StatusLabel.Text=Caption(state);s.StatusLabel.ForeColor=ArcaneTheme.Status(s.StatusLabel.Text);s.StatusLabel.AccessibleDescription=detail;}if(s.Detail!=null)s.Detail.Text="127.0.0.1:"+s.Port+(String.IsNullOrEmpty(detail)?"":"   •   "+detail); }
         async Task RefreshGpu()
         {
             try { var psi=new ProcessStartInfo(Safety.Tool("nvidia-smi.exe"),"--query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw --format=csv,noheader,nounits") {UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}; using(Process p=Process.Start(psi)){var read=Safety.ReadLimited(p.StandardOutput,16384);var drain=Safety.ReadLimited(p.StandardError,8192);if(!await Task.Run(()=>p.WaitForExit(2000))){p.Kill();throw new TimeoutException();}string line=await read;await drain;string[] a=line.Trim().Split(',');if(a.Length>=4){int temp=Int32.Parse(a[0].Trim()),util=Int32.Parse(a[1].Trim()),used=Int32.Parse(a[2].Trim()),total=Int32.Parse(a[3].Trim());gpuLabel.Text="GPU  "+temp+"°C   "+util+"%"+(a.Length>4?"   "+a[4].Trim()+" W":"");vramBar.Maximum=Math.Max(1,total);vramBar.Value=Math.Min(used,vramBar.Maximum);vramBar.Invalidate();vramLabel.Text=(used/1024.0).ToString("0.0")+" / "+(total/1024.0).ToString("0.0")+" GB VRAM";return;}} }catch{} gpuLabel.Text="GPU monitoring unavailable";vramLabel.Text="VRAM —";vramBar.Value=0;vramBar.Invalidate();
@@ -294,23 +300,16 @@ namespace AIControlCenter
         {
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
             if(args.Length>0 && (args[0]=="--install" || args[0]=="--recover" || args[0]=="--recover-only"))return UpdateInstall.WorkerMain(args);
-            bool preview=Array.IndexOf(args,"--preview")>=0;
-#if RELIABILITY_DEV
-            preview=true;
-#endif
-            string config=preview?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,".acc-preview","settings.xml"):null;
+            string config=null;
             bool first;
             string gateName=@"Local\AIControlCenter-v1.1";
-#if RELIABILITY_DEV
-            gateName+=".ReliabilityDev";
-#endif
             using(var gate=new Mutex(true,gateName,out first)){
-                if(!first){if(args.Length==0 || args[0]=="--preview")MessageBox.Show("AI Control Center is already running.");return 1;}
+                if(!first){if(args.Length==0)MessageBox.Show("AI Control Center is already running.");return 1;}
                 try{
                     bool probe=args.Length>=2 && args[0]=="--update-probe";
                     bool handshake=probe || (args.Length>=2 && args[0]=="--update-start");
                     var install=new UpdateInstall(AppDomain.CurrentDomain.BaseDirectory);
-                    if(File.Exists(install.Journal) && !handshake){install.Prepare(true);install.Begin(preview,true,false);return 0;}
+                    if(File.Exists(install.Journal) && !handshake){install.Prepare(true);install.Begin(true,false);return 0;}
                     bool reviewed;
                     string profile=config??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AIControlCenter","settings.xml");
                     if(!ProfileFiles.Review(profile,message=>!handshake && MessageBox.Show(message,"Configuration recovery",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)==DialogResult.OK,out reviewed))return 1;
@@ -327,7 +326,7 @@ namespace AIControlCenter
                         }else Application.Run(form);
                     }
                     return 0;
-                }catch(Exception ex){if(args.Length==0 || args[0]=="--preview")MessageBox.Show(ex.Message,"AI Control Center");return 1;}
+                }catch(Exception ex){if(args.Length==0)MessageBox.Show(ex.Message,"AI Control Center");return 1;}
             }
         }
     }

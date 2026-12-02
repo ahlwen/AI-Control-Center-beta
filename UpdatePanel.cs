@@ -49,10 +49,6 @@ namespace AIControlCenter
             applyUpdate.Click+=delegate{if(staged && !updating && !busy && MessageBox.Show(this,"Install the verified update and restart AI Control Center?",Text,MessageBoxButtons.YesNo)==DialogResult.Yes){
                 installRequested=true;explicitExit=true;Close();}};
             appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3);UpdateButtons();
-#if RELIABILITY_DEV
-            appUpdateStatus.Text="Application updates are disabled in the isolated development build.";
-            checkUpdate.Enabled=false;
-#endif
             var daily=new System.Windows.Forms.Timer{Interval=24*60*60*1000};
             daily.Tick+=async delegate{if(!staged && settings.UpdateMode!=UpdatePreference.Manual)await UpdateAction(false,true);};
             Shown+=delegate{daily.Start();};
@@ -61,13 +57,7 @@ namespace AIControlCenter
         void UpdateButtons(){
             checkUpdate.Enabled=!updating;getUpdate.Enabled=!updating && offered!=null && !staged;applyUpdate.Enabled=!updating && staged;
         }
-#if RELIABILITY_DEV
-        static readonly bool DevelopmentBuild=true;
-#endif
         async Task UpdateAction(bool download,bool automatic){
-#if RELIABILITY_DEV
-            if(DevelopmentBuild)return;
-#endif
             if(updating || exitRequested || IsDisposed)return;
             updating=true;UpdateButtons();
             try{
@@ -102,7 +92,7 @@ namespace AIControlCenter
         bool TryUpdateExit(){
             if(!installRequested && !InstallAtExit(settings.UpdateMode,staged))return false;
             try{
-                updater.Prepare();updater.Begin(Environment.GetCommandLineArgs().Length>1 && Array.IndexOf(Environment.GetCommandLineArgs(),"--preview")>=0,false,!installRequested);
+                updater.Prepare();updater.Begin(false,!installRequested);
                 allowClose=true;refreshTimer.Stop();tray.Visible=false;BeginInvoke(new Action(Close));
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"Update could not start");staged=false;UpdateButtons();}
             installRequested=false;return true;

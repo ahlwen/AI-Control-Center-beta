@@ -50,10 +50,50 @@ namespace AIControlCenter
         internal string WorkingDirectory { get { return Directory=="" ? Path.GetDirectoryName(Target) : Directory; } }
     }
 
+    public class StartupDependency
+    {
+        public string Prerequisite,Dependent;
+        internal StartupDependency Copy(){return (StartupDependency)MemberwiseClone();}
+    }
+
     public class StartupPreset
     {
         public string Id=Guid.NewGuid().ToString("N"), Name="Default";
         public List<string> Members=new List<string>();
+        public List<StartupDependency> Dependencies=new List<StartupDependency>();
+        public bool ShouldSerializeDependencies(){return Dependencies!=null && Dependencies.Count!=0;}
+        internal StartupPreset Copy(){
+            var copy=(StartupPreset)MemberwiseClone();
+            copy.Members=Members.ToList();copy.Dependencies=Dependencies.Select(d=>d.Copy()).ToList();
+            return copy;
+        }
+        internal string[] Ordered(Workflows model){
+            if(Dependencies==null)throw new InvalidDataException("Invalid dependency list.");
+            if(Dependencies.Count==0)return Members.ToArray();
+            var index=Members.Select((id,i)=>new{id,i}).ToDictionary(item=>item.id,item=>item.i);
+            var outgoing=Members.ToDictionary(id=>id,id=>new List<string>());
+            var incoming=Members.ToDictionary(id=>id,id=>new HashSet<string>());
+            foreach(var rule in Dependencies){
+                if(rule==null || rule.Prerequisite==null || rule.Dependent==null || !index.ContainsKey(rule.Prerequisite) || !index.ContainsKey(rule.Dependent))
+                    throw new InvalidDataException("Both members of a dependency must be selected.");
+                if(!incoming[rule.Dependent].Add(rule.Prerequisite))throw new InvalidDataException("Duplicate startup dependency.");
+                outgoing[rule.Prerequisite].Add(rule.Dependent);
+                var app=model.Applications.FirstOrDefault(a=>a.Id==rule.Prerequisite);
+                if(app!=null && app.LaunchOnly)throw new InvalidDataException("A launch-only application cannot be a prerequisite.");
+            }
+            var eligible=new SortedSet<int>(Members.Where(id=>incoming[id].Count==0).Select(id=>index[id]));
+            var order=new List<string>(Members.Count);
+            while(eligible.Count!=0){
+                int first=eligible.Min;eligible.Remove(first);
+                string next=Members[first];order.Add(next);
+                foreach(string dependent in outgoing[next]){
+                    incoming[dependent].Remove(next);
+                    if(incoming[dependent].Count==0)eligible.Add(index[dependent]);
+                }
+            }
+            if(order.Count!=Members.Count)throw new InvalidDataException("Circular startup dependency in "+Name+".");
+            return order.ToArray();
+        }
         public override string ToString() { return Name; }
     }
 
@@ -95,13 +135,14 @@ namespace AIControlCenter
             foreach(var preset in Presets){
                 if(String.IsNullOrWhiteSpace(preset.Name) || preset.Name.Length>100 || !names.Add(preset.Name.Trim()) || String.IsNullOrWhiteSpace(preset.Id) || !presetIds.Add(preset.Id))throw new InvalidDataException("Preset names and IDs must be unique.");
                 if(preset.Members.Any(k=>!ids.Contains(k)) || preset.Members.Distinct().Count()!=preset.Members.Count)throw new InvalidDataException("Invalid preset membership.");
+                preset.Ordered(this);
             }
             if(!presetIds.Contains(DefaultId))throw new InvalidDataException("A default preset is required.");
             if(!presetIds.Contains(ActiveId))ActiveId=DefaultId;
         }
         internal Workflows Copy(){
             return new Workflows{Revision=Revision,ActiveId=ActiveId,DefaultId=DefaultId,Applications=Applications.Select(a=>a.Copy()).ToList(),
-                Presets=Presets.Select(p=>new StartupPreset{Id=p.Id,Name=p.Name,Members=p.Members.ToList()}).ToList()};
+                Presets=Presets.Select(p=>p.Copy()).ToList()};
         }
         internal void Save(string path){
             Validate();

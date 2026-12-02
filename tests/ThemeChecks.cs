@@ -32,6 +32,8 @@ internal class ThemeChecks {
             var tabs=(TabControl)Member(form,"tabs");
             foreach(var t in VisualTheme.Builtins){
                 Call(form,"ActivateTheme",t,false);Pump();Check(t.ContrastWarning()=="" && form.BackColor==t.ColorOf("Background"),t.Name+" palette and text contrast");
+                Check(ArcaneTheme.Status("Ready")==ArcaneTheme.Cyan && ArcaneTheme.Status("Port Conflict")==ArcaneTheme.Error &&
+                    ArcaneTheme.Status("Unresponsive")==ArcaneTheme.Warning,t.Name+" semantic status colors");
                 foreach(TabPage page in tabs.TabPages){tabs.SelectedTab=page;Pump();if(!page.Visible || page.BackColor!=t.ColorOf("Panel"))throw new Exception(page.Text+" page did not theme");}
                 tabs.SelectedIndex=0;Pump();Snapshot(form,Path.Combine(screenshots,t.Name.Replace(" ","-")+".png"));
             }

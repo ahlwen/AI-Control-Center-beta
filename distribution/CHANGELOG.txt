@@ -1,3 +1,10 @@
+## v1.10.0 - Service Reliability Update
+
+- Added service-specific health explanations, sustained-failure detection, tracked exit reporting and cancellation of stale observations.
+- Added optional sequential preset dependencies, cancellation and a startup summary.
+- Corrected false pending-process uncertainty from unrelated Node and Python runtimes.
+- Before downgrading, back up the profile. Saving workflows in v1.9.1 drops dependency rules.
+
 ## v1.9.1 - Configuration Recovery
 
 - Settings and startup workflows are validated before saving. An invalid or stale save leaves the working file intact.

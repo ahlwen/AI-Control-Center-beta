@@ -1,6 +1,18 @@
-AI Control Center v1.9.1 - Configuration Recovery
+AI Control Center v1.10.0 - Service Reliability Update
 
 Exit the previous version through its tray menu and extract the Windows x64 ZIP. Keep AIControlCenter.exe and AIControlCenter.exe.config together. Existing production preferences load from %LOCALAPPDATA%\AIControlCenter\settings.xml. Appearance defaults to enabled at 35% intensity.
+
+Service reliability
+
+Offline means the controller found no verified running service or credible pending instance. Starting means it is waiting for readiness. Ready means the configured check passed. One failed check leaves a previously ready instance displayed as Ready. Two consecutive failures on the same verified instance change it to Unresponsive. A successful check restores Ready. A verified unresponsive service can still be stopped or restarted after its identity is checked again.
+
+Port Conflict means a different or conflicting listener occupies the port. Unknown means the available information cannot establish identity. Error describes a startup or operational failure. Stopping, Not Configured and Not Installed remain distinct. Status details explain timeouts, rejected responses and tracked exits. An exit code is shown only when available. A disappearing external listener does not establish a crash. Tailscale uses connection state. Custom apps use their configured process, endpoint or launch checks. A lightweight check covers only what it observes.
+
+In the preset editor, use “waits for” to add an optional prerequisite. Start All runs members sequentially and checks a prerequisite again before launching its dependents. A failed prerequisite skips affected dependents while independent members can continue. Cancel Startup prevents later launches and leaves started services running. The summary explains any skips. Cycles are rejected. Launch-only apps can depend on other members. Only observable members can be prerequisites. Port-only readiness identifies an available endpoint and cannot establish its owner. Existing presets retain their order and start behavior until you add rules.
+
+The pending-process scan excludes a different executable or unrelated script before requesting working-directory access. A visible, unreadable candidate or matching relative script whose directory has changed may still block startup. A process hidden from Windows enumeration can escape detection before binding. Health and preset readiness do not authorize termination. Automatic restart, parallel startup and changes to external termination policy are deferred.
+
+Before downgrading, exit AI Control Center and copy the entire %LOCALAPPDATA%\AIControlCenter folder to a separate location. Executable rollback leaves the profile in place. A subsequent workflow save in v1.9.1 removes dependency rules and can let a preset start without its prerequisites. Avoid running affected presets or saving workflow changes in the older version. To recover, close the controller, retain a copy of any newer edits, reinstall v1.10.0 and restore the saved workflows.xml from the matching profile. Check the rules before starting the preset. The rotating .bak file can be overwritten by later saves.
 
 Personalization
 Open Settings > Appearance to select, customize or share a theme. Themes and imported artwork are stored beside your production settings in the themes subfolder.
@@ -89,7 +101,7 @@ On first use, v1.7 imports the four existing Start All selections into one Defau
 
 ### Personal testing
 
-Extract the ZIP into a new folder. Exit the running Control Center through the tray (review its stop-on-exit preference first). From the extracted folder run `.\AIControlCenter.exe --preview` to use a separate .acc-preview test profile beside the executable. The normal single-instance lock also applies to preview runs. Keep services unmanaged during first-time setup and register a harmless local application for your first test. The preview profile isolates preferences. Starting or stopping a configured service still acts on the real machine.
+Use a separate Windows user account to test with an independent profile.
 
 The Updates tab includes AI Control Center and managed-service updates. Manual checking is the default. Choose notification, automatic download, or opt-in installation on exit. ZIP hashes verify repository-published bytes. Independent publisher signature verification is not enabled. A verified update replaces the executable and retains a backup in .acc-update. Extract the complete manual ZIP if your installation is elevated, shared, protected or requires a runtime configuration change.
 
@@ -99,6 +111,6 @@ If AIControlCenter.exe is missing, close the controller and run
 The helper checks the previous executable against the journal before restoring
 it. Keep .acc-update intact if recovery fails. Back up the folder, verify the
 previous official release ZIP, and extract it to a fresh private directory.
-Keep your settings and workflows. For preview profiles, preserve .acc-preview.
+Keep your settings and workflows.
 
 The dashboard groups the active preset with Start All and Stop All. Settings groups configuration by purpose and keeps Save Settings visible while scrolling. The Credits tab recognizes ahlwen (creator) and ChatGPT (code).
