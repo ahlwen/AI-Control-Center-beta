@@ -20,12 +20,13 @@ namespace AIControlCenter
             public string HealthDetail {get{return Pid==0?null:Http.Detail;}}
             public string Problem;
             public State Failure=State.Unknown;
+            public bool Denied;
         }
         Button allStart, allStop;
         bool busy, initialized, exitRequested, allowClose;
         Task poll = Task.FromResult(0);
         CancellationTokenSource background;
-        void CancelBackground(){if(background!=null)background.Cancel();}
+        void CancelBackground(){if(background!=null){events.Record(Area.Controller,Decision.Cancelled,false);background.Cancel();}}
         async Task BackgroundPass(CancellationTokenSource source){
             try{await RefreshCore(source.Token);}
             catch(OperationCanceledException){if(!source.IsCancellationRequested)throw;}
@@ -75,7 +76,7 @@ namespace AIControlCenter
                     }
                 }
                 catch(OperationCanceledException){throw;}
-                catch(Exception ex) { result.Problem=ex is UnauthorizedAccessException || (ex is System.ComponentModel.Win32Exception && ((System.ComponentModel.Win32Exception)ex).NativeErrorCode==5)?"Windows denied process inspection.":"Listener identity could not be verified."; }
+                catch(Exception ex) { result.Problem=ex is UnauthorizedAccessException || (ex is System.ComponentModel.Win32Exception && ((System.ComponentModel.Win32Exception)ex).NativeErrorCode==5)?"Windows denied process inspection.":"Listener identity could not be verified.";result.Denied=result.Problem=="Windows denied process inspection."; }
                 return result;
             });
         }
@@ -144,14 +145,14 @@ namespace AIControlCenter
                 if(o.Pid!=s.LastPid || o.Birth!=s.LastBirth){s.Intent=null;s.ExitDetail=null;}
                 s.LastPid=o.Pid;s.LastBirth=o.Birth;
                 if(s.Root!=null && s.Root.Id!=o.Pid && s.Root.HasExited && !s.WrapperExitLogged){
-                    Log(s,"Last controller launcher exited; a verified service listener remains present.");s.WrapperExitLogged=true;
+                    events.Record(Subject(s.Key),Decision.LauncherExit,true);Log(s,"Last controller launcher exited; a verified service listener remains present.");s.WrapperExitLogged=true;
                 }
             }else if(o.Problem==null && s.LastPid!=0){
                 bool owned=s.Root!=null && s.Root.Id==s.LastPid && s.RootBirth==s.LastBirth;
                 s.ExitDetail=s.Intent!=null?s.Intent+"; listener no longer present.":
                     owned && s.Root.HasExited?"Tracked service exited (code "+s.Root.ExitCode+").":
                     owned?"Tracked process no longer owns a listener.":"Previously observed service is no longer listening.";
-                Log(s,s.ExitDetail);s.LastPid=0;s.Intent=null;
+                if(owned && s.Intent==null && s.Root.HasExited)events.Record(Subject(s.Key),Decision.ExitObserved,true,s.Root.ExitCode);else if(!owned)events.Record(Subject(s.Key),Decision.ExternalDisappearance,true);Log(s,s.ExitDetail);s.LastPid=0;s.Intent=null;
             }
             State state;string detail;
             if(o.Problem!=null){
@@ -165,6 +166,22 @@ namespace AIControlCenter
                 if(s.StartupFailure!=null && !o.Healthy){state=State.Error;detail=s.StartupFailure;}
                 else if(state==State.Error)detail="Startup timed out. "+detail;
             }
+            if(o.Denied && events.Active)events.Record(Subject(s.Key),Decision.InspectionDenied,false);
+            if(s.Status!=state){
+                Decision decision;
+                if(o.Denied)decision=Decision.InspectionDenied;
+                else if(state==State.Unknown)decision=Decision.IdentityUncertain;
+                else if(state==State.Error)decision=Decision.Failed;
+                else if(!Enum.TryParse(state.ToString(),out decision))decision=Decision.StateChanged;
+                events.Record(Subject(s.Key),decision,true);
+            }
+            if(o.Pid==0)s.LastProbe=null;
+            bool changedProbe=s.LastProbe!=o.Http.Outcome;
+            if(o.Pid!=0 && (events.Active || !o.Healthy && changedProbe)){
+                Decision outcome;
+                if(Enum.TryParse(o.Http.Outcome.ToString(),out outcome))events.Record(Subject(s.Key),outcome,!o.Healthy && changedProbe,o.Http.Status);
+            }
+            if(o.Pid!=0)s.LastProbe=o.Http.Outcome;
             SetState(s,state,detail);
             string transition=Caption(state)+" "+detail;
             if(s.LastLogged!=transition){Log(s,transition);s.LastLogged=transition;}
@@ -177,9 +194,9 @@ namespace AIControlCenter
             foreach(Service s in services.Values){
                 token.ThrowIfCancellationRequested();
                 int version=s.ConfigGeneration;
-                var sample=await Inspect(s,token,true);
+                long began=healthClock.ElapsedMilliseconds;var sample=await Inspect(s,token,true);
                 token.ThrowIfCancellationRequested();
-                if(version==s.ConfigGeneration)Display(s,sample);
+                if(version==s.ConfigGeneration){Display(s,sample);if(events.Active)events.Record(Subject(s.Key),sample.Problem!=null?Decision.IdentityUncertain:sample.Pid!=0?Decision.ListenerVerified:sample.PendingPid!=0?Decision.PendingInstance:Decision.NoListener,false,0,healthClock.ElapsedMilliseconds-began);}else events.Record(Subject(s.Key),Decision.StaleObservation,false);
             }
             await RefreshVpnCore(token);token.ThrowIfCancellationRequested();
             await RefreshCustomCore(token);token.ThrowIfCancellationRequested();
@@ -210,7 +227,7 @@ namespace AIControlCenter
             busy=true;
             CancelBackground();ControlsForState();
             try { await poll; await action(); }
-            catch(Exception ex) { MessageBox.Show(this,ex.Message,Text); }
+            catch(Exception ex) { events.Record(Area.Controller,Decision.Failed,true,ex.HResult); MessageBox.Show(this,ex.Message,Text); }
             finally { busy=false;if(!IsDisposed)ControlsForState(); }
         }
         async Task Tick()
@@ -289,7 +306,7 @@ namespace AIControlCenter
                             foreach(string required in dependencies){
                                 token.ThrowIfCancellationRequested();
                                 if(failed.Contains(required)){reason=MemberName(required)+" failed or was skipped.";break;}
-                                Progress(MemberName(id)+" waiting for "+MemberName(required));
+                                events.Record(Area.Preset,Decision.Waiting,false);Progress(MemberName(id)+" waiting for "+MemberName(required));
                                 string issue;
                                 try{
                                     // A settled earlier prerequisite still gets a fresh probe when its dependent becomes eligible.
@@ -305,13 +322,13 @@ namespace AIControlCenter
                             await Task.Delay(350,token);
                         }
                         token.ThrowIfCancellationRequested();var label=MemberName(id);
-                        if(reason!=null){failed.Add(id);results.Add(label+" skipped: "+reason);}
+                        if(reason!=null){events.Record(Area.Preset,Decision.Skipped,true);failed.Add(id);results.Add(label+" skipped: "+reason);}
                         else{
                             var app=workflows.Applications.FirstOrDefault(a=>a.Id==id);
                             deadlines[id]=healthClock.ElapsedMilliseconds+1000L*(app==null?settings.StartupTimeoutSeconds:app.Timeout);
                             Progress("Starting "+label);
                             reason=await StartPresetMember(id,preset.Dependencies.Count!=0,token);
-                            if(reason!=null)failed.Add(id);
+                            if(reason!=null){events.Record(Area.Preset,Decision.Failed,true);failed.Add(id);}
                             results.Add(label+(reason==null?(presetLaunchIssued?" launched":" already available"):" failed: "+reason));
                         }
                         pending.Remove(id);
@@ -321,7 +338,7 @@ namespace AIControlCenter
                         OpenFrontend(services["tavern"]);
                 }catch(OperationCanceledException){
                     if(presetLaunchIssued && pending.Count>0){results.Add(MemberName(pending[0])+" launched; remaining wait cancelled");pending.RemoveAt(0);}
-                    results.Add("Cancelled remaining work: "+String.Join(", ",pending.Select(MemberName))+". Already launched services keep running.");
+                    events.Record(Area.Preset,Decision.Cancelled,true);results.Add("Cancelled remaining work: "+String.Join(", ",pending.Select(MemberName))+". Already launched services keep running.");
                 }finally{presetCancel=null;if(!IsDisposed){Progress(results.Count==0?"Preset empty.":String.Join(" | ",results));ControlsForState();}}
             }
         }
@@ -345,7 +362,7 @@ namespace AIControlCenter
         {
             try
             {
-                if(!launching.Add(s.Key))return;try { s.StartupFailure=null; SetState(s,State.Starting,"Checking existing instance."); Observation before=await Inspect(s,token,true);
+                events.Record(Subject(s.Key),Decision.StartRequested,true);if(!launching.Add(s.Key))return;try { s.StartupFailure=null; SetState(s,State.Starting,"Checking existing instance."); Observation before=await Inspect(s,token,true);
                 token.ThrowIfCancellationRequested();
                 Display(s,before);
                 if(before.Problem!=null || before.Healthy) return;
@@ -398,7 +415,7 @@ namespace AIControlCenter
                 } } finally { launching.Remove(s.Key); }
             }
             catch(OperationCanceledException){throw;}
-            catch(Exception ex) { s.StartupFailure=ex is TimeoutException || ex is IOException?ex.Message:"Launch failed. Check the configured executable and permissions."; Log(s,"Startup: "+s.StartupFailure); SetState(s,State.Error,s.StartupFailure); }
+            catch(Exception ex) { s.StartupFailure=ex is TimeoutException || ex is IOException?ex.Message:"Launch failed. Check the configured executable and permissions."; events.Record(Subject(s.Key),ex is TimeoutException?Decision.Timeout:Decision.Failed,true);Log(s,"Startup: "+s.StartupFailure); SetState(s,State.Error,s.StartupFailure); }
         }
 
         protected virtual bool ConfirmStop(string name)
@@ -413,7 +430,7 @@ namespace AIControlCenter
         Task<bool> StopService(Service s){return StopWithIntent(s,exitRequested?"Controller exit requested":"Controller stop requested");}
         async Task<bool> StopWithIntent(Service s,string intent)
         {
-            Observation original=await Inspect(s);
+            events.Record(Subject(s.Key),Decision.StopRequested,true);Observation original=await Inspect(s);
             Display(s,original);
             if(original.Problem!=null)
             {

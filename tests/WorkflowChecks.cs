@@ -41,7 +41,8 @@ partial class Integration
             for(int i=0;i<40 && proc.MainWindowHandle==IntPtr.Zero;i++){proc.Refresh();await Task.Delay(100);}
             await Call("CloseCustom",a);Check(proc.HasExited,"gracefully closes the owned window");
             using(var external=Process.Start(new ProcessStartInfo(a.Target,a.Arguments){UseShellExecute=false,WorkingDirectory=dir})){
-                try{await Call("StartCustom",a);await Call("CloseCustom",a);Check(!external.HasExited && StateValue(a,"Owned")==null,"external executable detected and excluded from shutdown");}
+                try{for(int wait=0;wait<100 && File.ReadAllLines(count).Length<2;wait++)await Task.Delay(25);
+                    Check(!external.HasExited && File.ReadAllLines(count).Length>=2,"external fixture registered before detection");await Call("StartCustom",a);await Call("CloseCustom",a);Check(!external.HasExited && StateValue(a,"Owned")==null,"external executable detected and excluded from shutdown");}
                 finally{if(!external.HasExited){external.Kill();external.WaitForExit();}}
             }
             var probe=a.Copy();probe.Id=Guid.NewGuid().ToString("N");probe.Port=form.WorkflowPort=39991;probe.Mode=MonitorMode.Port;probe.HealthPath="/health";probe.Timeout=2;

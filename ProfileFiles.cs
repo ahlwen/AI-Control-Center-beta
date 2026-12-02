@@ -44,7 +44,7 @@ namespace AIControlCenter
             try { Validate(path,workflow);return true; }
             catch(InvalidDataException){return false;}
         }
-        static FileStream Enter(string path)
+        internal static FileStream Enter(string path)
         {
             string folder=Path.GetDirectoryName(path);
             Directory.CreateDirectory(folder);
@@ -93,6 +93,9 @@ namespace AIControlCenter
             if(File.Exists(path))File.Replace(candidate,path,path+".damaged");
             else File.Move(candidate,path);
         }
+        internal static void RestoreDocument<T>(string path,T value,bool workflow){
+            string temp=path+".tmp";Stage(temp,value,workflow);Promote(temp,path,workflow);
+        }
         static string Pending(string path){return Path.Combine(Path.GetDirectoryName(path),"settings.xml.setup");}
         static void CheckPending(string path){
             if(File.Exists(Pending(path)))throw new IOException("Setup was interrupted. Reopen the application to review it.");
@@ -136,7 +139,7 @@ namespace AIControlCenter
             File.Delete(settings+".setup");File.Delete(workflows+".setup");
         }
         // Called before constructing the form, its migration logic, timers or service controls.
-        internal static bool Review(string settings,Func<string,bool> approve,out bool reviewed)
+        internal static bool Review(string settings,Func<string,bool> approve,out bool reviewed,bool beforeRestore=false)
         {
             reviewed=false;
             string dir=Path.GetDirectoryName(settings), workflows=Path.Combine(dir,"workflows.xml");
@@ -146,7 +149,13 @@ namespace AIControlCenter
                 || File.Exists(settings+".pre-v1.7.bak") || File.Exists(settings+".pre-v1.4.bak");
             foreach(string path in components)
                 established |= File.Exists(path) || File.Exists(path+".setup") || File.Exists(path+".bak") || File.Exists(path+".damaged");
-            if(!established)return true;
+            if(!established){
+                if(!beforeRestore)return true;
+                if(!approve("This folder has no existing profile. Initialize an empty profile before reviewing the restore? Automatic service startup will stay paused."))return false;
+                var initial=new AppSettings();
+                Setup(settings,workflows,initial,Workflows.Default(initial));
+                reviewed=true;return true;
+            }
 
             using(Enter(settings)){
                 bool pending=File.Exists(settings+".setup");
@@ -165,6 +174,8 @@ namespace AIControlCenter
                         foreach(string older in new[]{settings+".pre-v1.7.bak",settings+".pre-v1.4.bak"})
                             if(Valid(older,false)){backup=older;break;}
                     }
+                    if(beforeRestore && backup==null)
+                        throw new InvalidDataException("Restore paused. "+Path.GetFileName(path)+" has no valid recovery copy. Supply a trusted copy and reopen, or discard the staged restore and use normal configuration recovery.");
                     repairs.Add(path,backup);
                     notes.Add(Path.GetFileName(path)+(backup!=null?" will be restored from "+Path.GetFileName(backup)+"."
                         :" has no usable primary or valid backup. Recreate this component with defaults and preserve any damaged primary as .damaged. Cancel to restore a trusted copy yourself."));

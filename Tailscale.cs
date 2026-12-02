@@ -101,6 +101,7 @@ namespace AIControlCenter
         }
         void VpnDisplay(string state,string detail)
         {
+            if(vpnIndicator.Text!=state)events.Record(Area.Tailscale,state=="Unknown"?Decision.IdentityUncertain:Decision.StateChanged,true);
             vpnIndicator.Text=state;
             vpnIndicator.ForeColor=ArcaneTheme.Status(state);
             vpnDetail.Text="Desktop: "+trayState+"   |   Service: "+serviceState+"   |   "+detail;

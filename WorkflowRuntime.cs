@@ -126,7 +126,12 @@ namespace AIControlCenter
         }
         Task RefreshCustom(){return RefreshCustomCore(System.Threading.CancellationToken.None);}
         async Task RefreshCustomCore(System.Threading.CancellationToken token){
-            foreach(var app in workflows.Applications.ToArray()){token.ThrowIfCancellationRequested();await ObserveCustomCore(app,token);}
+            foreach(var app in workflows.Applications.ToArray()){
+                token.ThrowIfCancellationRequested();var state=Runtime(app);string before=state.Status,exit=state.LastExit;
+                await ObserveCustomCore(app,token);
+                if(before!=state.Status)events.Record(Area.Custom,state.Status=="Port Conflict"?Decision.PortConflict:state.Status=="Unknown"?Decision.IdentityUncertain:Decision.StateChanged,true);
+                if(exit!=state.LastExit && state.LastExit!="")events.Record(Area.Custom,Decision.ExternalDisappearance,true);
+            }
             token.ThrowIfCancellationRequested();
             UpdateAppControls();
         }

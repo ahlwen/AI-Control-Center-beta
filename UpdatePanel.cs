@@ -59,7 +59,7 @@ namespace AIControlCenter
         }
         async Task UpdateAction(bool download,bool automatic){
             if(updating || exitRequested || IsDisposed)return;
-            updating=true;UpdateButtons();
+            events.Record(Area.Updater,download?Decision.Download:Decision.Checking,true);updating=true;UpdateButtons();
             try{
                 if(!download){
                     offered=null;staged=false;releaseNotes.Clear();downloadProgress.Value=0;
@@ -85,7 +85,7 @@ namespace AIControlCenter
                     staged=true;appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · "+offered.tag_name+" verified and ready.";
                     if(automatic && settings.UpdateMode==UpdatePreference.Download)tray.ShowBalloonTip(6000,"Update ready","Open Updates and choose Install and restart to approve installation.",ToolTipIcon.Info);
                 }finally{if(File.Exists(temp))File.Delete(temp);if(File.Exists(binary))File.Delete(binary);}
-            }catch(Exception ex){if(!IsDisposed)appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · "+(ex is OperationCanceledException?"Check or download timed out. Try again.":ex.GetBaseException().Message);}
+            }catch(Exception ex){events.Record(Area.Updater,Decision.Failed,true,ex.HResult);if(!IsDisposed)appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · "+(ex is OperationCanceledException?"Check or download timed out. Try again.":ex.GetBaseException().Message);}
             finally{updating=false;if(!IsDisposed)UpdateButtons();}
         }
         internal static bool InstallAtExit(UpdatePreference mode,bool ready){return ready && mode==UpdatePreference.InstallOnExit;}

@@ -1,0 +1,29 @@
+# Backup and troubleshooting
+
+Open **Settings > Backup & Diagnostics**. All exports stay on the computer until you choose to share them.
+
+## Moving a profile
+
+Choose **Export configuration**. The default privacy-minimized backup preserves preferences, custom registrations, preset order and dependency rules, and custom theme palettes. It replaces machine-specific paths and labels, clears custom arguments and endpoint details, and removes custom artwork. Program targets use placeholder paths under Reconnect on the Windows drive. Reconnect them on the destination. Nonstandard preset identifiers are regenerated in this mode.
+
+For a full personal backup, choose **Yes** at the private-fields prompt. This includes original identifiers, arguments, addresses, paths, names, custom themes and embedded artwork. Any of these may identify you or contain credentials. Keep this package private. Backups are ordinary ZIP containers with the .accbackup extension. They are not encrypted. The package carries its format number, source application version and a SHA-256 record for each component. The checks identify damaged bytes; they do not identify who created the backup.
+
+Choose **Restore configuration** and select a trusted backup. Stage it, then reopen the controller. Before monitoring begins, review the programs, scripts, startup options, custom registrations and preset counts. Correct paths for this computer or turn off management of an unavailable built-in service. Custom programs with missing targets can also be corrected in Applications later. Save the review and confirm the restore to apply it. The restore replaces the saved settings, workflows and managed custom theme collection. It does not install managed software. Automatic service starts and the opening updater check are paused for that session. A normal later launch uses the reviewed preferences.
+
+The controller saves a full, private **previous-profile.accbackup** beside settings.xml before applying a restore. If interrupted, the next startup offers to finish or roll back before monitoring begins. Cancel exits without activating the partial profile. After a successful restore, use Restore configuration to select the previous-profile file if needed. Copy it elsewhere to keep it past the next restore. The existing XML .bak generations and executable updater recovery remain separate.
+
+Packages are limited to 64 MiB, 64 custom themes, 14 MiB per theme and 256 KiB per XML component. Existing image and XML validation limits still apply. An oversized profile remains intact when export is refused.
+
+## Troubleshooting
+
+Start Debug Session, reproduce the problem and stop the session. **Review / export diagnostic report** shows the rows that can be shared. Uncheck any row to omit it from both the human-readable and JSON reports and the optional debug log. The package always identifies its application version, format version and UTC generation time. The latest bounded controller decisions are available without recording. A debug session retains additional observations in memory. It stops at 15 minutes or 2,048 events. Starting a new session replaces the old session. Delete debug session clears the recording. Closing the controller clears all in-memory troubleshooting history.
+
+The report uses service types, states, predefined decision categories, numeric codes, local timestamps expressed in UTC, and optional hardware model and version information. “Unavailable” means the value could not be established. An unknown model, missing version metadata, denied Windows inspection or missing GPU monitoring can all produce unavailable fields. Free VRAM is estimated from the last available sample. No new readiness probes are made for the report. Raw service logs, launch arguments, terminal output, tailscale addresses, URLs, machine names and user directories are excluded. Local dashboard logs can contain those details; review manually before copying them. Hardware and combinations of installed versions can still identify an unusual system.
+
+Use **Report an issue** to open GitHub. Describe the expected behavior, what happened, and how to reproduce it. Drag the reviewed diagnostic ZIP into the issue only if you want to share it publicly. Never attach a full configuration backup to a public issue.
+
+### Recovery before restore
+
+If either configuration component needs repair, the controller offers its existing recovery review before applying a staged restore. Review the named recovery file. If a component has no valid recovery copy, restore stops. Supply a trusted copy, or discard the staged restore and complete normal configuration recovery before trying again. Restore an unavailable selected custom theme or choose an installed theme before taking a full backup. Startup remains paused throughout review. A genuinely empty profile can initialize with explicit approval.
+
+Debug recordings disappear when the controller closes. Export before closing if you need the session. Personal testing was waived for this release. Native Windows fixture testing covered rollback and interrupted writes; physical power loss and every combination of installations and hardware remain unverified.
