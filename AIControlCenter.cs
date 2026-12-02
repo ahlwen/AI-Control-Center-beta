@@ -1,0 +1,334 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Management;
+using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using System.Xml.Serialization;
+
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Integration")]
+[assembly: System.Reflection.AssemblyVersion("1.9.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.9.1")]
+[assembly: System.Reflection.AssemblyFileVersion("1.9.1.0")]
+namespace AIControlCenter
+{
+    internal static class Branding
+    {
+        internal static readonly Icon ApplicationIcon = new Icon(
+            typeof(Branding).Assembly.GetManifestResourceStream("AIControlCenter.ico"));
+    }
+
+    [Serializable]
+    public partial class AppSettings
+    {
+        internal string Revision;
+        internal static AppSettings ReadFile(string path)
+        {
+            try {
+                string version;
+                var config=ProfileFiles.Read<AppSettings>(path,out version);
+                if(config.StartupTimeoutSeconds<2 || config.StartupTimeoutSeconds>900 ||
+                   config.ShutdownTimeoutSeconds<2 || config.ShutdownTimeoutSeconds>300)
+                    throw new InvalidDataException("Timeout outside the supported range.");
+                config.ArtworkIntensity=Math.Max(0,Math.Min(100,config.ArtworkIntensity));
+                config.Revision=version;
+                return config;
+            }catch(InvalidOperationException ex){throw new InvalidDataException("Invalid settings XML. "+ex.GetBaseException().Message,ex);}
+             catch(System.Xml.XmlException ex){throw new InvalidDataException("Invalid settings XML. "+ex.Message,ex);}
+        }
+        public bool ShowArtwork = true;
+        public int ArtworkIntensity = ArcaneTheme.DefaultIntensity;
+        public string TavernDirectory = "";
+        public string TavernHost="127.0.0.1", ComfyHost="localhost";
+        public bool TavernAppMode=true, ComfyAppMode=true;
+        public string TavernStartup = "Start.bat";
+        public int TavernPort = 8000;
+        public string ComfyDirectory = "";
+        public string PythonPath = "";
+        public int ComfyPort = 8188;
+        public int OllamaPort = 11434;
+        public string OllamaKeepAlive = "1m";
+        public bool AutoStartOllama = false;
+        public bool AutoStartComfy = false;
+        public bool AutoStartTavern = false;
+        public bool OpenTavernWhenReady = true;
+        public bool MinimizeToTray = false;
+        public bool AutoConnectTailscale, DisconnectTailscaleOnExit;
+        public bool IncludeTavern=true, IncludeOllama=true, IncludeComfy=false, IncludeTailscale=true;
+        public bool StopOnExit = false;
+        public int StartupTimeoutSeconds = 120;
+        public int ShutdownTimeoutSeconds = 20;
+    }
+
+    public partial class MainForm : Form
+    {
+        enum State { Offline, Starting, Online, Stopping, Error }
+        class Service
+        {
+            public string Key, Name, Url, WorkingDirectory, Executable, Arguments;
+            public int Port;
+            public State Status = State.Offline;
+            public Process Root;
+            public Button Start, Stop, Restart;
+            public DateTime? WaitSince;
+            public bool Free, Verified;
+            public string Error = "";
+            public TextBox Log;
+            public Label StatusLabel;
+            public Label Detail;
+        }
+
+        AppSettings settings;
+        readonly Dictionary<string, Service> services = new Dictionary<string, Service>();
+        
+        readonly TabControl tabs = new ArcaneTabControl();
+        readonly Label gpuLabel = new Label();
+        readonly ProgressBar vramBar = new ArcaneProgressBar();
+        readonly Label vramLabel = new Label();
+        readonly NotifyIcon tray = new NotifyIcon();
+        readonly System.Windows.Forms.Timer refreshTimer = new System.Windows.Forms.Timer();
+        readonly string settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AIControlCenter", "settings.xml");
+        
+
+        readonly bool fresh;
+        internal bool RecoveryReviewed;
+        public MainForm() : this(null) {}
+        internal MainForm(string configPath)
+        {
+            if(configPath!=null) settingsPath=configPath;
+            fresh=!File.Exists(settingsPath); settings = LoadSettings(); LoadTheme(); workflows=Workflows.Load(WorkflowPath,settings); LocateVpn=ConfiguredVpn;
+            Icon = Branding.ApplicationIcon;
+            Text = ReleaseTitle;
+#if RELIABILITY_DEV
+            Text += " - Reliability Test";
+#endif
+            MinimumSize = new Size(930, 660); Size = new Size(1080, 780);
+            AutoScaleMode=AutoScaleMode.Font; StartPosition = FormStartPosition.CenterScreen; BackColor = ArcaneTheme.Background; ForeColor = ArcaneTheme.Text;
+            Font = new Font("Segoe UI", 9F); BuildServices(); ApplyServiceSettings(); BuildUI(); ApplySurface(); ControlsForState();
+            refreshTimer.Interval=2500;
+            refreshTimer.Tick+=async delegate { await Tick(); };
+            Shown+=async delegate {
+                if(fresh && UpdateRestart){allowClose=true;Close();return;}
+                if(fresh && !Configure(true,false)){allowClose=true;Close();return;}
+                await Run(async delegate { await RefreshStates(); if(!UpdateRestart && !RecoveryReviewed)await StartGroup(true); });
+                if(initialized && ConfirmStartup!=null)ConfirmStartup();
+                refreshTimer.Start();
+                if(!UpdateRestart && settings.UpdateMode!=UpdatePreference.Manual)await UpdateAction(false,true);
+            };
+            Resize+=delegate { if(settings.MinimizeToTray && WindowState==FormWindowState.Minimized) Hide(); };
+            FormClosing += OnClosing;
+        }
+
+        AppSettings LoadSettings()
+        {
+            return File.Exists(settingsPath)?AppSettings.ReadFile(settingsPath):new AppSettings();
+        }
+        void SaveSettings(){WriteSettings(settings);}
+        void WriteSettings(AppSettings snapshot)
+        {
+            if(settings.Revision!=snapshot.Revision)
+                throw new IOException("Settings changed on disk. Reopen the application before saving.");
+            settings.Revision=snapshot.Revision=ProfileFiles.Save(settingsPath,snapshot,snapshot.Revision,false);
+        }
+        void BuildServices()
+        {
+            services["ollama"]=new Service{Key="ollama",Name="Ollama"};
+            services["comfy"]=new Service{Key="comfy",Name="ComfyUI"};
+            services["tavern"]=new Service{Key="tavern",Name="SillyTavern"};
+        }
+        void BuildUI()
+        {
+            var root = themeRoot = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Padding=new Padding(16), BackColor=BackColor };
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 170)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40)); root.RowStyles.Add(new RowStyle(SizeType.Percent,100)); Controls.Add(root);
+            BuildWorkshopHeader(root);
+            var toolbar=new TableLayoutPanel {Dock=DockStyle.Fill,RowCount=1,ColumnCount=2,Margin=Padding.Empty,Padding=new Padding(0,6,0,2)};
+            toolbar.RowStyles.Add(new RowStyle(SizeType.Percent,100));toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            var actions=new FlowLayoutPanel {WrapContents=false,Dock=DockStyle.Fill,Margin=Padding.Empty};
+            var shortcuts=new FlowLayoutPanel {AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,WrapContents=false,Anchor=AnchorStyles.Top|AnchorStyles.Right,Margin=new Padding(12,0,0,0)};
+            toolbar.Controls.Add(actions,0,0);toolbar.Controls.Add(shortcuts,1,0);root.Controls.Add(toolbar,0,1);
+            allStart=MakeButton("Start All",ButtonRole.Primary,112); allStart.Click+=async delegate { await Run(()=>StartGroup(false)); }; actions.Controls.Add(allStart);
+            allStop=MakeButton("Stop All",ButtonRole.Danger,112); allStop.Click+=async delegate { await Run(async delegate { if(ConfirmStop("all servers and Tailscale remote access")) await StopAllManaged(); }); }; actions.Controls.Add(allStop);
+            Button openT=MakeButton("Open SillyTavern",ButtonRole.Secondary,154); openT.Click+=delegate { OpenFrontend(services["tavern"]); }; shortcuts.Controls.Add(openT);
+            Button openC=MakeButton("Open ComfyUI",ButtonRole.Secondary,135); openC.Click+=delegate { OpenFrontend(services["comfy"]); }; shortcuts.Controls.Add(openC);
+            tabs.ItemSize=new Size(103,36); tabs.Dock=DockStyle.Fill; tabs.Appearance=TabAppearance.Normal; AddDashboard(root,actions); root.Controls.Add(tabs,0,3);
+            AddServiceTab(services["ollama"]); AddServiceTab(services["comfy"]); AddServiceTab(services["tavern"]); AddVpnTab(); AddSettingsTab(); AddApplicationsTab(); AddUpdatesTab(); AddCreditsTab();
+            tray.Icon=Branding.ApplicationIcon; tray.Text="AI Control Center - Arcane Workshop"; tray.Visible=true; var menu=ArcaneTheme.CreateMenu(); menu.Items.Add("Show",null,delegate { Show(); WindowState=FormWindowState.Normal; Activate(); }); menu.Items.Add("Exit",null,delegate { explicitExit=true; Close(); }); tray.ContextMenuStrip=menu; tray.DoubleClick+=delegate { Show(); WindowState=FormWindowState.Normal; Activate(); };
+        }
+        Button MakeButton(string text,ButtonRole role,int width)
+        {
+            var button=new ArcaneButton {Text=text,Width=width,Height=38,Font=new Font("Segoe UI Semibold",9),
+                Margin=new Padding(0,0,10,0),Cursor=Cursors.Hand};
+            button.SetRole(role);return button;
+        }
+        void AddServiceTab(Service s)
+        {
+            var page=new TabPage(s.Name) { BackColor=Color.FromArgb(25,29,36), ForeColor=ForeColor }; tabs.TabPages.Add(page);
+            var panel=new TableLayoutPanel { Dock=DockStyle.Fill, Padding=new Padding(16), ColumnCount=1, RowCount=4 }; panel.RowStyles.Add(new RowStyle(SizeType.Absolute,66)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute,42)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute,34)); panel.RowStyles.Add(new RowStyle(SizeType.Percent,100)); page.Controls.Add(panel);
+            var line=new FlowLayoutPanel { Dock=DockStyle.Fill, WrapContents=false, Padding=new Padding(0,12,0,0) };
+            s.StatusLabel=new ArcaneStatusIndicator { Text="● Offline", AutoSize=true, Font=new Font("Segoe UI Semibold",13F), ForeColor=Color.Silver, Margin=new Padding(0,0,32,0) }; line.Controls.Add(s.StatusLabel);
+            Button start=s.Start=MakeButton("Start",ButtonRole.Success,82); start.Click+=async delegate { await Run(()=>StartService(s)); }; line.Controls.Add(start);
+            Button stop=s.Stop=MakeButton("Stop",ButtonRole.Danger,82); stop.Click+=async delegate { await Run(async delegate { if(ConfirmStop(s.Name)) await StopService(s); }); }; line.Controls.Add(stop);
+            Button restart=s.Restart=MakeButton("Restart",ButtonRole.Secondary,92); restart.Click+=async delegate { await Run(async delegate { if(ConfirmStop(s.Name) && await StopService(s)) await StartService(s); }); }; line.Controls.Add(restart); panel.Controls.Add(line,0,0);
+            s.Detail=new Label { Text="127.0.0.1:"+s.Port, AutoSize=true, ForeColor=Color.Silver, Dock=DockStyle.Fill }; panel.Controls.Add(s.Detail,0,1);
+            var logTitle=ArcaneTheme.Heading("Service log"); panel.Controls.Add(logTitle,0,2);
+            s.Log=new ArcaneLogView { Dock=DockStyle.Fill, Multiline=true, ReadOnly=true, ScrollBars=ScrollBars.Vertical, BackColor=Color.FromArgb(14,17,22), ForeColor=Color.FromArgb(210,218,228), BorderStyle=BorderStyle.FixedSingle, Font=new Font("Consolas",9F) }; panel.Controls.Add(s.Log,0,3);
+        }
+        TableLayoutPanel AddPageGrid(TabPage page)
+        {
+            var outer=new Panel {Dock=DockStyle.Fill,AutoScroll=true,Padding=new Padding(14,8,14,8)};
+            var grid=new TableLayoutPanel {AutoSize=true,Dock=DockStyle.Top,ColumnCount=2,MaximumSize=new Size(800,0)};
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,226));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            outer.Controls.Add(grid);page.Controls.Add(outer);return grid;
+        }
+        void Section(TableLayoutPanel grid,string title)
+        {
+            int row=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            var heading=ArcaneTheme.Heading(title);heading.Margin=new Padding(0,10,0,6);
+            grid.Controls.Add(heading,0,row);grid.SetColumnSpan(heading,2);
+        }
+        void AddCreditsTab()
+        {
+            var page=new TabPage("Credits");tabs.TabPages.Add(page);
+            var grid=AddPageGrid(page);Section(grid,"Credits");
+            foreach(var credit in new[]{new[]{"Creator","ahlwen"},new[]{"Code","ChatGPT"}}){
+                int row=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                grid.Controls.Add(new Label{Text=credit[0],AutoSize=true,Margin=new Padding(0,5,0,5)},0,row);
+                grid.Controls.Add(new Label{Text=credit[1],AutoSize=true,ForeColor=ArcaneTheme.Text,Margin=new Padding(0,5,0,5)},1,row);
+            }
+        }
+        void AddUpdatesTab()
+        {
+            var page=new TabPage("Updates");tabs.TabPages.Add(page);
+            var grid=AddPageGrid(page);AddUpdates(grid);MaintenanceLayout(grid);
+        }
+        void AddSettingsTab()
+        {
+            var page=new TabPage("Settings");tabs.TabPages.Add(page);
+            var grid=AddPageGrid(page);
+            Section(grid,"Service Configuration");
+            var scan=MakeButton("Scan for Installations",ButtonRole.Success,185);
+            var configure=MakeButton("Configure services…",ButtonRole.Secondary,180);
+            scan.Click+=async delegate{await Run(async delegate{Configure(false,true);await RefreshStates();});};
+            configure.Click+=async delegate{await Run(async delegate{Configure(false,false);await RefreshStates();});};
+            int configRow=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,48));grid.Controls.Add(scan,0,configRow);grid.Controls.Add(configure,1,configRow);
+            AddAppearance(grid);Section(grid,"Service and Connection Settings");
+            AddTextSetting(grid,"Ollama keep-alive",()=>settings.OllamaKeepAlive,v=>settings.OllamaKeepAlive=v);
+            AddTextSetting(grid,"SillyTavern frontend address",()=>settings.TavernHost,v=>settings.TavernHost=v);
+            AddTextSetting(grid,"ComfyUI frontend address",()=>settings.ComfyHost,v=>settings.ComfyHost=v);
+            AddCheckSetting(grid,"Open SillyTavern as a Chrome app",()=>settings.TavernAppMode,v=>settings.TavernAppMode=v);
+            AddCheckSetting(grid,"Open ComfyUI as a Chrome app",()=>settings.ComfyAppMode,v=>settings.ComfyAppMode=v);
+            Section(grid,"Startup Behavior");
+            AddTextSetting(grid,"Startup timeout (seconds)",()=>settings.StartupTimeoutSeconds.ToString(),v=>settings.StartupTimeoutSeconds=ParseRange(v,120,5,900));
+            AddCheckSetting(grid,"Start Ollama with app",()=>settings.AutoStartOllama,v=>settings.AutoStartOllama=v);
+            AddCheckSetting(grid,"Start ComfyUI with app",()=>settings.AutoStartComfy,v=>settings.AutoStartComfy=v);
+            AddCheckSetting(grid,"Start SillyTavern with app",()=>settings.AutoStartTavern,v=>settings.AutoStartTavern=v);
+            AddCheckSetting(grid,"Open SillyTavern when ready",()=>settings.OpenTavernWhenReady,v=>settings.OpenTavernWhenReady=v);
+            AddCheckSetting(grid,"Connect Tailscale when Control Center opens",()=>settings.AutoConnectTailscale,v=>settings.AutoConnectTailscale=v);
+            Section(grid,"Shutdown and System Tray Behavior");
+            AddTextSetting(grid,"Shutdown timeout (seconds)",()=>settings.ShutdownTimeoutSeconds.ToString(),v=>settings.ShutdownTimeoutSeconds=ParseRange(v,20,2,300));
+            AddCheckSetting(grid,"Disconnect Tailscale when Control Center exits",()=>settings.DisconnectTailscaleOnExit,v=>settings.DisconnectTailscaleOnExit=v);
+            AddCheckSetting(grid,"Minimize to system tray",()=>settings.MinimizeToTray,v=>settings.MinimizeToTray=v);
+            AddCheckSetting(grid,"Stop managed servers on exit",()=>settings.StopOnExit,v=>settings.StopOnExit=v);
+            var save=MakeButton("Save Settings",ButtonRole.Secondary,130); save.Margin=new Padding(0,12,0,0); save.Click+=delegate { try { Frontend.Address(settings.TavernHost,settings.TavernPort); Frontend.Address(settings.ComfyHost,settings.ComfyPort); SaveSettings(); } catch(Exception ex){MessageBox.Show(this,ex.Message,Text);return;} ApplyServiceSettings(); MessageBox.Show("Settings saved.","AI Control Center",MessageBoxButtons.OK,MessageBoxIcon.Information); }; 
+            var footer=new FlowLayoutPanel {Dock=DockStyle.Bottom,Height=50,Padding=new Padding(14,5,0,4)};
+            save.Margin=Padding.Empty;footer.Controls.Add(save);page.Controls.Add(footer);footer.SendToBack();
+        }
+        void AddTextSetting(TableLayoutPanel g,string label,Func<string> read,Action<string> write)
+        { int r=g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.Absolute,38)); var l=new Label { Text=label,AutoSize=true,Anchor=AnchorStyles.Left,TextAlign=ContentAlignment.MiddleLeft }; var t=new ArcaneTextBox { Text=read(),Width=label.EndsWith("address")?220:96,Anchor=AnchorStyles.Left,BackColor=Color.FromArgb(15,18,23),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle }; t.TextChanged+=delegate { write(t.Text); }; g.Controls.Add(l,0,r);g.Controls.Add(t,1,r); }
+        void AddCheckSetting(TableLayoutPanel g,string label,Func<bool> read,Action<bool> write)
+        { int r=g.RowCount++;g.RowStyles.Add(new RowStyle(SizeType.Absolute,34));var c=new CheckBox { Text=label,Checked=read(),AutoSize=true,ForeColor=ForeColor };c.CheckedChanged+=delegate { write(c.Checked); };g.Controls.Add(c,0,r);g.SetColumnSpan(c,2); }
+        int ParsePort(string x,int d) { int n; return Int32.TryParse(x,out n)&&n>0&&n<65536?n:d; }
+        int ParseRange(string x,int d,int min,int max) { int n; return Int32.TryParse(x,out n)&&n>=min&&n<=max?n:d; }
+        void ApplyServiceSettings()
+        {
+            foreach(Service svc in services.Values)
+            {
+                string k=svc.Key;
+                svc.Port=settings.Port(k);
+                svc.Url="http://127.0.0.1:"+svc.Port+(k=="ollama"?"/api/tags":k=="comfy"?"/system_stats":"");
+                try {
+                    svc.WorkingDirectory=settings.Work(k);
+                    svc.Executable=k=="tavern"?Path.Combine(Environment.SystemDirectory,"cmd.exe"):settings.ProgramPath(k);
+                    string args=k=="comfy"?settings.ComfyArgs:k=="ollama"?settings.OllamaArgs:settings.TavernArgs;
+                    svc.Arguments=(k=="comfy"?"\""+Path.Combine(settings.ComfyDirectory??"","main.py")+"\" ":"")+(args??"").Replace("{port}",svc.Port.ToString());
+                } catch(ArgumentException){svc.Executable="";svc.WorkingDirectory="";}
+            }
+        }
+        bool Configure(bool first,bool scan)
+        {
+            using(var editor=new Setup(settings,first)){
+                if(scan)editor.BeginScan();
+                if(editor.ShowDialog(this)!=DialogResult.OK)return false;
+                var draft=editor.Result;
+                var next=workflows.Copy();
+                bool[] include={draft.IncludeTavern,draft.IncludeOllama,draft.IncludeComfy,draft.IncludeTailscale};
+                for(int i=0;i<serviceKeys.Length;i++){
+                    string key=serviceKeys[i];
+                    if(!include[i])next.Active.Members.Remove(key);
+                    else if(!next.Active.Members.Contains(key))next.Active.Members.Add(key);
+                }
+                try{ProfileFiles.Setup(settingsPath,WorkflowPath,draft,next);}
+                catch(Exception ex){MessageBox.Show(this,"Could not complete setup. Reopen to review any pending save. "+ex.Message,Text);return false;}
+                settings=draft;workflows=next;ApplyServiceSettings();BindWorkflows();ControlsForState();return true;
+            }
+        }
+        void SetState(Service s,State state,string detail)
+        { s.Status=state;if(s.StatusLabel!=null){s.StatusLabel.Text=state.ToString();s.StatusLabel.ForeColor=ArcaneTheme.Status(state.ToString());}if(s.Detail!=null)s.Detail.Text="127.0.0.1:"+s.Port+(String.IsNullOrEmpty(detail)?"":"   •   "+detail); }
+        async Task RefreshGpu()
+        {
+            try { var psi=new ProcessStartInfo(Safety.Tool("nvidia-smi.exe"),"--query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw --format=csv,noheader,nounits") {UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}; using(Process p=Process.Start(psi)){var read=Safety.ReadLimited(p.StandardOutput,16384);var drain=Safety.ReadLimited(p.StandardError,8192);if(!await Task.Run(()=>p.WaitForExit(2000))){p.Kill();throw new TimeoutException();}string line=await read;await drain;string[] a=line.Trim().Split(',');if(a.Length>=4){int temp=Int32.Parse(a[0].Trim()),util=Int32.Parse(a[1].Trim()),used=Int32.Parse(a[2].Trim()),total=Int32.Parse(a[3].Trim());gpuLabel.Text="GPU  "+temp+"°C   "+util+"%"+(a.Length>4?"   "+a[4].Trim()+" W":"");vramBar.Maximum=Math.Max(1,total);vramBar.Value=Math.Min(used,vramBar.Maximum);vramBar.Invalidate();vramLabel.Text=(used/1024.0).ToString("0.0")+" / "+(total/1024.0).ToString("0.0")+" GB VRAM";return;}} }catch{} gpuLabel.Text="GPU monitoring unavailable";vramLabel.Text="VRAM —";vramBar.Value=0;vramBar.Invalidate();
+        }
+        void Log(Service s,string line) { if(s.Log==null||s.Log.IsDisposed)return; if(line.Length>4096)line=line.Substring(0,4096); if(s.Log.InvokeRequired){try{s.Log.Invoke(new Action<Service,string>(Log),s,line);}catch{}return;} if(s.Log.TextLength>90000)s.Log.Text=s.Log.Text.Substring(45000); s.Log.AppendText("["+DateTime.Now.ToString("HH:mm:ss")+"] "+line+Environment.NewLine); }
+        void OpenUrl(string url) { try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception ex){MessageBox.Show("Could not open browser: "+ex.Message,"AI Control Center",MessageBoxButtons.OK,MessageBoxIcon.Error);} }
+    }
+    static class Program
+    {
+        [STAThread] static int Main(string[] args)
+        {
+            Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+            if(args.Length>0 && (args[0]=="--install" || args[0]=="--recover" || args[0]=="--recover-only"))return UpdateInstall.WorkerMain(args);
+            bool preview=Array.IndexOf(args,"--preview")>=0;
+#if RELIABILITY_DEV
+            preview=true;
+#endif
+            string config=preview?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,".acc-preview","settings.xml"):null;
+            bool first;
+            string gateName=@"Local\AIControlCenter-v1.1";
+#if RELIABILITY_DEV
+            gateName+=".ReliabilityDev";
+#endif
+            using(var gate=new Mutex(true,gateName,out first)){
+                if(!first){if(args.Length==0 || args[0]=="--preview")MessageBox.Show("AI Control Center is already running.");return 1;}
+                try{
+                    bool probe=args.Length>=2 && args[0]=="--update-probe";
+                    bool handshake=probe || (args.Length>=2 && args[0]=="--update-start");
+                    var install=new UpdateInstall(AppDomain.CurrentDomain.BaseDirectory);
+                    if(File.Exists(install.Journal) && !handshake){install.Prepare(true);install.Begin(preview,true,false);return 0;}
+                    bool reviewed;
+                    string profile=config??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AIControlCenter","settings.xml");
+                    if(!ProfileFiles.Review(profile,message=>!handshake && MessageBox.Show(message,"Configuration recovery",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)==DialogResult.OK,out reviewed))return 1;
+                    using(var form=new MainForm(config)){
+                        form.RecoveryReviewed=reviewed;
+                        form.UpdateRestart=handshake || Array.IndexOf(args,"--update-resume")>=0;
+                        if(handshake){
+                            Guid id;if(!Guid.TryParseExact(args[1],"N",out id))return 1;
+                            using(var ready=EventWaitHandle.OpenExisting(UpdateInstall.Signal(id.ToString("N")))){
+                                form.ConfirmStartup=delegate{ready.Set();if(probe)form.FinishUpdateProbe();};
+                                if(probe){form.ShowInTaskbar=false;form.Opacity=0;}
+                                Application.Run(form);
+                            }
+                        }else Application.Run(form);
+                    }
+                    return 0;
+                }catch(Exception ex){if(args.Length==0 || args[0]=="--preview")MessageBox.Show(ex.Message,"AI Control Center");return 1;}
+            }
+        }
+    }
+}
