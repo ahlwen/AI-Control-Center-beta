@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.11.0 - Backup & Diagnostics Update
+
+- Added reviewed portable profile backups and interruption-safe restore with a full local rollback copy.
+- The v1.11.0 pre-publication restore correction requires reviewed recovery before replacing a damaged profile and protects the rollback snapshot.
+- Added optional bounded debug sessions, previewable diagnostic packages and community issue reporting.
+
 ## v1.10.0 - Service Reliability Update
 
 - Added service-specific health explanations, sustained-failure detection, tracked exit reporting and cancellation of stale observations.

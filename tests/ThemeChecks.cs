@@ -35,6 +35,8 @@ internal class ThemeChecks {
                 Check(ArcaneTheme.Status("Ready")==ArcaneTheme.Cyan && ArcaneTheme.Status("Port Conflict")==ArcaneTheme.Error &&
                     ArcaneTheme.Status("Unresponsive")==ArcaneTheme.Warning,t.Name+" semantic status colors");
                 foreach(TabPage page in tabs.TabPages){tabs.SelectedTab=page;Pump();if(!page.Visible || page.BackColor!=t.ColorOf("Panel"))throw new Exception(page.Text+" page did not theme");}
+                var support=Children(tabs.TabPages.Cast<TabPage>().Single(page=>page.Text=="Settings")).OfType<Button>().Single(b=>b.Text=="Review / export diagnostic report");
+                Check(support.Width>=support.PreferredSize.Width && support.ForeColor!=support.BackColor,t.Name+" support action has readable text");
                 tabs.SelectedIndex=0;Pump();Snapshot(form,Path.Combine(screenshots,t.Name.Replace(" ","-")+".png"));
             }
             form.Size=form.MinimumSize;Pump();form.WindowState=FormWindowState.Maximized;Pump();Check(tabs.Visible,"small and maximized window");

@@ -14,9 +14,9 @@ using System.Windows.Forms;
 using System.Xml.Serialization;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Integration")]
-[assembly: System.Reflection.AssemblyVersion("1.10.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.10.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.10.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.11.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.11.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.11.0.0")]
 namespace AIControlCenter
 {
     internal static class Branding
@@ -82,6 +82,7 @@ namespace AIControlCenter
             public int LastPid;public long LastBirth, RootBirth;
             public bool WrapperExitLogged;
             public int ConfigGeneration;
+            public ProbeOutcome? LastProbe;
             public bool Free, Verified;
             public string Error = "";
             public TextBox Log;
@@ -122,7 +123,7 @@ namespace AIControlCenter
                 await Run(async delegate { await RefreshStates(); if(!UpdateRestart && !RecoveryReviewed)await StartGroup(true); });
                 if(initialized && ConfirmStartup!=null)ConfirmStartup();
                 refreshTimer.Start();
-                if(!UpdateRestart && settings.UpdateMode!=UpdatePreference.Manual)await UpdateAction(false,true);
+                if(!UpdateRestart && !RecoveryReviewed && settings.UpdateMode!=UpdatePreference.Manual)await UpdateAction(false,true);
             };
             Resize+=delegate { if(settings.MinimizeToTray && WindowState==FormWindowState.Minimized) Hide(); };
             FormClosing += OnClosing;
@@ -137,7 +138,7 @@ namespace AIControlCenter
         {
             if(settings.Revision!=snapshot.Revision)
                 throw new IOException("Settings changed on disk. Reopen the application before saving.");
-            settings.Revision=snapshot.Revision=ProfileFiles.Save(settingsPath,snapshot,snapshot.Revision,false);
+            try{settings.Revision=snapshot.Revision=ProfileFiles.Save(settingsPath,snapshot,snapshot.Revision,false);events.Record(Area.Profile,Decision.Validated,false);}catch{events.Record(Area.Profile,Decision.ValidationFailed,true);throw;}
         }
         void BuildServices()
         {
@@ -220,7 +221,7 @@ namespace AIControlCenter
             scan.Click+=async delegate{await Run(async delegate{Configure(false,true);await RefreshStates();});};
             configure.Click+=async delegate{await Run(async delegate{Configure(false,false);await RefreshStates();});};
             int configRow=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,48));grid.Controls.Add(scan,0,configRow);grid.Controls.Add(configure,1,configRow);
-            AddAppearance(grid);Section(grid,"Service and Connection Settings");
+            AddSupport(grid);AddAppearance(grid);Section(grid,"Service and Connection Settings");
             AddTextSetting(grid,"Ollama keep-alive",()=>settings.OllamaKeepAlive,v=>settings.OllamaKeepAlive=v);
             AddTextSetting(grid,"SillyTavern frontend address",()=>settings.TavernHost,v=>settings.TavernHost=v);
             AddTextSetting(grid,"ComfyUI frontend address",()=>settings.ComfyHost,v=>settings.ComfyHost=v);
@@ -312,9 +313,14 @@ namespace AIControlCenter
                     if(File.Exists(install.Journal) && !handshake){install.Prepare(true);install.Begin(true,false);return 0;}
                     bool reviewed;
                     string profile=config??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AIControlCenter","settings.xml");
+                    bool restored;
+                    if(!MainForm.RestoreGate(profile,handshake,interrupted=>MessageBox.Show(interrupted?
+                        "Restore was interrupted. Yes reviews the staged settings again. No restores the previous local profile. Cancel exits without activating this profile.":
+                        "Review the staged backup before applying it? No discards the pending restore. Cancel exits without activating this profile.",
+                        "Restore review",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button3),out restored))return 1;
                     if(!ProfileFiles.Review(profile,message=>!handshake && MessageBox.Show(message,"Configuration recovery",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)==DialogResult.OK,out reviewed))return 1;
                     using(var form=new MainForm(config)){
-                        form.RecoveryReviewed=reviewed;
+                        form.RecoveryReviewed=reviewed || restored;form.RecordReview(reviewed,restored);
                         form.UpdateRestart=handshake || Array.IndexOf(args,"--update-resume")>=0;
                         if(handshake){
                             Guid id;if(!Guid.TryParseExact(args[1],"N",out id))return 1;

@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 namespace AIControlCenter
 {
-    internal sealed class WorkflowEditor : Form
+    internal sealed partial class WorkflowEditor : Form
     {
         readonly TableLayoutPanel fields=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,ColumnCount=2};
         readonly FlowLayoutPanel footer=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Bottom,FlowDirection=FlowDirection.RightToLeft};

@@ -1,10 +1,14 @@
-# AI Control Center v1.10.0 - Service Reliability Update
+# AI Control Center v1.11.0 - Backup & Diagnostics Update
 
 <img src="assets/branding/ai-control-center-original.png" alt="AI Control Center lantern and gear emblem" width="96" height="96">
 
 A Windows x64 desktop dashboard for SillyTavern, Ollama, ComfyUI, and Tailscale. Start the services you need for a session, see when their endpoints are ready, and open their interfaces from one window.
 
 ![Arcane Workshop dashboard](docs/screenshots/dashboard.png)
+
+## Backup & Diagnostics
+
+Export a portable profile, review a restore or record a troubleshooting session in Settings. [Backup, privacy and reporting guide](docs/backup-and-diagnostics.md)
 
 ## Service reliability
 

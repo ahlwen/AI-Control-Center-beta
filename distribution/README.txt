@@ -1,6 +1,9 @@
-AI Control Center v1.10.0 - Service Reliability Update
+AI Control Center v1.11.0 - Backup & Diagnostics Update
 
 Exit the previous version through its tray menu and extract the Windows x64 ZIP. Keep AIControlCenter.exe and AIControlCenter.exe.config together. Existing production preferences load from %LOCALAPPDATA%\AIControlCenter\settings.xml. Appearance defaults to enabled at 35% intensity.
+
+Backup & Diagnostics
+Open Settings to export or restore profiles and review diagnostic packages. Choose a full backup to retain private paths, names and artwork. Review reports before sharing. Keep configuration backups private.
 
 Service reliability
 
