@@ -1,4 +1,6 @@
-AI Control Center v1.11.0 - Backup & Diagnostics Update
+AI Control Center v1.11.1 - Tailscale Shutdown Fix
+
+When Tailscale reports an unknown backend state (NoState) during exit, Close anyway leaves the VPN as it is for this exit. Stay open is the default.
 
 Exit the previous version through its tray menu and extract the Windows x64 ZIP. Keep AIControlCenter.exe and AIControlCenter.exe.config together. Existing production preferences load from %LOCALAPPDATA%\AIControlCenter\settings.xml. Appearance defaults to enabled at 35% intensity.
 

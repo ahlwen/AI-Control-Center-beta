@@ -1,4 +1,6 @@
-# AI Control Center v1.11.0 - Backup & Diagnostics Update
+# AI Control Center v1.11.1 - Tailscale Shutdown Fix
+
+When Tailscale reports an unknown backend state (NoState) during exit, Close anyway leaves the VPN as it is for this exit. Stay open is the default.
 
 <img src="assets/branding/ai-control-center-original.png" alt="AI Control Center lantern and gear emblem" width="96" height="96">
 

@@ -50,6 +50,7 @@ namespace AIControlCenter
         VpnStatus vpn=new VpnStatus();
         string lastVpnLine="";
         Task<CliResult> pendingChange, pendingProbe;
+        bool pendingConnect;
         internal Func<string> LocateVpn;
         string ConfiguredVpn(){if(settings.Problem("tailscale")!=null)return null;string p=settings.ProgramPath("tailscale");return p==""?DefaultVpn():(File.Exists(p)?p:null);}
         internal static string DefaultVpn()
@@ -125,17 +126,19 @@ namespace AIControlCenter
                 // Some versions return valid backend JSON with a nonzero code when stopped or signed out.
                 if(!r.Output.TrimStart().StartsWith("{")) throw new IOException(Diagnostic(r.Error+" "+r.Output));
                 vpn=VpnStatus.Parse(r.Output);
+                events.Record(Area.Tailscale,vpn.BackendState=="Running"?Decision.Ready:vpn.BackendState=="Stopped"?Decision.Offline:vpn.BackendState=="Starting"?Decision.Starting:Decision.IdentityUncertain,false);
                 switch(vpn.BackendState)
                 {
                     case "Running": VpnDisplay("Connected","Tailscale IPv4: "+(vpn.IPv4??"not assigned"));break;
                     case "Stopped": VpnDisplay("Disconnected","VPN disconnected.");break;
-                    case "Starting": case "NoState": VpnDisplay("Connecting","Waiting for the Tailscale backend.");break;
+                    case "NoState": VpnDisplay("Unknown","The backend has not reported its VPN state.");break;
+                    case "Starting": VpnDisplay("Connecting","Waiting for the Tailscale backend.");break;
                     case "NeedsLogin": VpnDisplay("Sign-in required","Sign in from the Tailscale tray app. Status will refresh automatically.");break;
                     case "NeedsMachineAuth": VpnDisplay("Device approval required","Device approval required. Open the admin console or contact your tailnet administrator.");break;
                     default: VpnDisplay("Error","Unrecognized Tailscale backend state. Check the tray app.");break;
                 }
             }
-            catch(OperationCanceledException){throw;}catch(Exception ex){token.ThrowIfCancellationRequested();VpnDisplay("Unknown","VPN status unavailable. "+Diagnostic(ex.Message));}
+            catch(OperationCanceledException){throw;}catch(Exception ex){token.ThrowIfCancellationRequested();vpn=new VpnStatus();events.Record(Area.Tailscale,Decision.TransportFailure,false);VpnDisplay("Unknown","VPN status unavailable. "+Diagnostic(ex.Message));}
         }
         bool VpnIdle { get {return pendingChange==null || pendingChange.IsCompleted;} }
         void VpnControls(bool enabled)
@@ -152,11 +155,11 @@ namespace AIControlCenter
             return new UriBuilder(front.Scheme,vpn.IPv4,services["tavern"].Port).Uri.AbsoluteUri;
         }
         Task<bool> ChangeVpn(bool connect){return ChangeVpnCore(connect,System.Threading.CancellationToken.None);}
-        async Task<bool> ChangeVpnCore(bool connect,System.Threading.CancellationToken token)
+        async Task<bool> ChangeVpnCore(bool connect,System.Threading.CancellationToken token,bool freshlyObserved=false)
         {
             try
             {
-                await RefreshVpnCore(token);token.ThrowIfCancellationRequested();
+                if(!freshlyObserved)await RefreshVpnCore(token);token.ThrowIfCancellationRequested();
                 if(!settings.ManageVpn)return false;
                 if(connect && VpnIdle && (serviceState=="Stopped" || trayState=="Closed" || serviceState=="StartPending")) await PrepareVpn(token);
                 if(!connect && serviceState=="Stopped") return true;
@@ -169,7 +172,7 @@ namespace AIControlCenter
                 int seconds=Math.Max(2,connect?settings.StartupTimeoutSeconds:settings.ShutdownTimeoutSeconds);
                 var clock=Stopwatch.StartNew();
                 VpnDisplay(connect?"Starting":"Stopping",connect?"Connecting with the saved Tailscale profile.":"Disconnecting remote access.");
-                token.ThrowIfCancellationRequested();pendingChange=InvokeVpn(exe,connect?"up":"down");if(presetCancel!=null)presetLaunchIssued=true;
+                token.ThrowIfCancellationRequested();events.Record(Area.Tailscale,connect?Decision.VpnUpIssued:Decision.VpnDownIssued,true);pendingConnect=connect;pendingChange=InvokeVpn(exe,connect?"up":"down");if(presetCancel!=null)presetLaunchIssued=true;
                 if(await Task.WhenAny(pendingChange,Task.Delay(TimeSpan.FromSeconds(seconds),token))!=pendingChange)
                     {token.ThrowIfCancellationRequested();throw new IOException("Tailscale has not finished. Check the tray app. No second command will run while the first is pending.");}
                 var result=await pendingChange;
@@ -184,6 +187,74 @@ namespace AIControlCenter
                 throw new IOException("Tailscale did not reach the requested connection state within the configured timeout.");
             }
             catch(OperationCanceledException){throw;}catch(Exception ex){VpnDisplay("Error",ex.Message);return false;}
+        }
+        async Task<string> VpnExitDecision(){
+            if(!settings.DisconnectTailscaleOnExit || !settings.ManageVpn || LocateVpn()==null)return null;
+            bool issued=false;
+            using(var limit=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(2,settings.ShutdownTimeoutSeconds)))){
+                var token=limit.Token;
+                try{
+                    if(!VpnIdle){
+                        // An earlier user command can outlive its UI timeout. Wait for it before deciding.
+                        issued=!pendingConnect;
+                        var previous=pendingChange;
+                        await Task.WhenAny(previous,Task.Delay(System.Threading.Timeout.Infinite,token));
+                        token.ThrowIfCancellationRequested();
+                        try{await previous;}catch(Exception){ /* The new observation determines the result. */ }
+                    }
+                    // A probe left by the cancelled dashboard poll predates this exit request.
+                    if(pendingProbe!=null){
+                        var old=pendingProbe;
+                        await Task.WhenAny(old,Task.Delay(TimeSpan.FromSeconds(4),token));
+                        token.ThrowIfCancellationRequested();
+                        if(!old.IsCompleted)return "The previous status request is still pending. No disconnect command was issued. Check the Windows service and retry.";
+                        try{await old;}catch(Exception){ /* Discard the old observation. */ }
+                        pendingProbe=null;
+                    }
+                    for(int attempt=0;attempt<2;attempt++){
+                        await RefreshVpnCore(token);token.ThrowIfCancellationRequested();
+                        if(serviceState=="Stopped" || vpn.BackendState=="Stopped" || vpn.BackendState=="NeedsLogin" || vpn.BackendState=="NeedsMachineAuth"){
+                            events.Record(Area.Tailscale,Decision.VpnAlreadyOffline,true);return null;
+                        }
+                        if(vpn.BackendState=="Running" && VpnIdle && !issued){
+                            issued=true;
+                            if(await ChangeVpnCore(false,token,true)){
+                                events.Record(Area.Tailscale,Decision.VpnDownVerified,true);return null;
+                            }
+                            break;
+                        }
+                        if(attempt==1 && vpn.BackendState=="NoState" && VpnIdle && !issued){
+                            if(ConfirmCloseAnyway()){
+                                events.Record(Area.Tailscale,Decision.VpnExitOverride,true);
+                                return null;
+                            }
+                            // The user already chose to stay. Do not display a second warning.
+                            return String.Empty;
+                        }
+                        if(attempt==0)await Task.Delay(300,token);
+                    }
+                }catch(OperationCanceledException){events.Record(Area.Tailscale,Decision.Timeout,true);}
+            }
+            events.Record(Area.Tailscale,Decision.VpnExitBlocked,true);
+            return issued?"The disconnect command failed or the backend did not confirm disconnection. Check the Tailscale tab before retrying exit.":
+                "Disconnect on exit is enabled, but the backend has not confirmed whether the VPN is active. No disconnect command was issued. Check Tailscale status and retry.";
+        }
+        internal virtual bool ConfirmCloseAnyway(){
+            Show();WindowState=FormWindowState.Normal;
+            using(var dialog=new Form{Text="Tailscale status unknown",StartPosition=FormStartPosition.CenterParent,
+                FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink}){
+                var layout=new TableLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,Padding=new Padding(14),ColumnCount=1};
+                layout.Controls.Add(new Label{AutoSize=true,MaximumSize=new Size(410,0),
+                    Text="Tailscale has not reported whether the VPN is connected. Closing AI Control Center now will leave Tailscale as it is. Your Disconnect on exit setting will be kept."});
+                var buttons=new FlowLayoutPanel{AutoSize=true,Anchor=AnchorStyles.Right,WrapContents=false};
+                var stay=MakeButton("Stay open",ButtonRole.Primary,110);
+                var close=MakeButton("Close anyway",ButtonRole.Secondary,125);
+                stay.DialogResult=DialogResult.Cancel;close.DialogResult=DialogResult.OK;
+                buttons.Controls.Add(stay);buttons.Controls.Add(close);layout.Controls.Add(buttons);dialog.Controls.Add(layout);
+                dialog.AcceptButton=stay;dialog.CancelButton=stay;dialog.ActiveControl=stay;
+                ArcaneTheme.Apply(dialog);
+                return dialog.ShowDialog(this)==DialogResult.OK;
+            }
         }
         void AddVpnTab()
         {

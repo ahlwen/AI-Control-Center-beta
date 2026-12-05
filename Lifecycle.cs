@@ -549,10 +549,11 @@ namespace AIControlCenter
                     MessageBox.Show(this,"Shutdown was incomplete. Check the service tabs.",Text);
                     return;
                 }
-                if(settings.ManageVpn && LocateVpn()!=null && settings.DisconnectTailscaleOnExit && !await ChangeVpn(false))
+                string vpnWarning=await VpnExitDecision();
+                if(vpnWarning!=null)
                 {
                     Show(); WindowState=FormWindowState.Normal; tabs.SelectedIndex=3;
-                    MessageBox.Show(this,"Tailscale disconnect could not be verified. Check the Tailscale tab.",Text);
+                    if(vpnWarning.Length!=0)MessageBox.Show(this,vpnWarning,Text);
                     return;
                 }
                 allowClose=true;
