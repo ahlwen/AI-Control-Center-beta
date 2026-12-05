@@ -12,7 +12,7 @@ using System.Text.RegularExpressions;
 
 namespace AIControlCenter {
     internal enum Area {Controller,Tavern,Comfy,Ollama,Tailscale,Custom,Preset,Profile,Updater}
-    internal enum Decision {StartRequested,StopRequested,ExitObserved,ExternalDisappearance,LauncherExit,StateChanged,Offline,Starting,Stopping,NotConfigured,NotInstalled,Unresponsive,ListenerVerified,PortConflict,IdentityUncertain,InspectionDenied,PendingInstance,NoListener,Ready,NoResponse,Refused,Timeout,UnexpectedStatus,TransportFailure,Waiting,Skipped,Cancelled,StaleObservation,Validated,ValidationFailed,Recovered,Restored,Checking,Download,Failed}
+    internal enum Decision {StartRequested,StopRequested,ExitObserved,ExternalDisappearance,LauncherExit,StateChanged,Offline,Starting,Stopping,NotConfigured,NotInstalled,Unresponsive,ListenerVerified,PortConflict,IdentityUncertain,InspectionDenied,PendingInstance,NoListener,Ready,NoResponse,Refused,Timeout,UnexpectedStatus,TransportFailure,Waiting,Skipped,Cancelled,StaleObservation,Validated,ValidationFailed,Recovered,Restored,Checking,Download,Failed,VpnUpIssued,VpnDownIssued,VpnAlreadyOffline,VpnDownVerified,VpnExitBlocked,VpnServiceRunning,VpnServiceStopped,VpnExitOverride}
     internal sealed class SupportEvents {
         const int Max=2048;
         readonly Stopwatch clock=Stopwatch.StartNew();
@@ -32,7 +32,7 @@ namespace AIControlCenter {
             if(!important && !enabled)return;
             Expire();if(!important && !enabled)return;
             string severity=decision==Decision.Failed||decision==Decision.ValidationFailed?"error":
-                decision==Decision.Timeout||decision==Decision.PortConflict||decision==Decision.InspectionDenied||decision==Decision.IdentityUncertain||decision==Decision.Skipped?"warning":"info";
+                decision==Decision.Timeout||decision==Decision.PortConflict||decision==Decision.InspectionDenied||decision==Decision.IdentityUncertain||decision==Decision.VpnExitBlocked||decision==Decision.Skipped?"warning":"info";
             string line=DateTime.UtcNow.ToString("o")+" "+severity+" "+area+" "+decision+
                 (number!=0?" value="+number:"")+(duration>=0?" duration_ms="+duration:"");
             if(important){if(recent.Count==64)recent.Dequeue();recent.Enqueue(line);}

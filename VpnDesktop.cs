@@ -102,6 +102,7 @@ namespace AIControlCenter
             string tray=await Task.Run(()=>ReadTray(path));token.ThrowIfCancellationRequested();
             string daemon=cli==null?"Unavailable":await Task.Run((Func<string>)ReadDaemon);
             token.ThrowIfCancellationRequested();desktopPath=path;trayState=tray;serviceState=daemon;
+            if(daemon=="Running" || daemon=="Stopped")events.Record(Area.Tailscale,daemon=="Running"?Decision.VpnServiceRunning:Decision.VpnServiceStopped,false);
         }
     }
 }

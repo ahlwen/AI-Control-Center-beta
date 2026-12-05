@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.11.1 - Tailscale Shutdown Fix
+
+- Corrected passive Tailscale status reporting and exit verification. Close anyway is available for an unresolved NoState observation.
+
 ## v1.11.0 - Backup & Diagnostics Update
 
 - Added reviewed portable profile backups and interruption-safe restore with a full local rollback copy.
