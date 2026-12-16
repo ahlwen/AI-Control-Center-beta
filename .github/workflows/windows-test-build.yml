@@ -73,7 +73,7 @@ jobs:
         run: .\tests\Run-Reliability.ps1 -Python (Get-Command python.exe).Source -UseExistingBuild
 
       - name: Test update and rollback in isolated copies
-        run: .\tests\Run-Updates.ps1 -UseExistingBuild
+        run: .\tests\Run-CIUpdates.ps1
 
       - name: Stage and verify the tested application
         run: |
