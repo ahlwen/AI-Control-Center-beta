@@ -149,7 +149,7 @@ class ReliabilityChecks
             t.GetField("Free").SetValue(service,false);t.GetField("Verified").SetValue(service,true);
             refresh.Invoke(form,null);
             Check(((Button)type.GetField("allStop",Hidden).GetValue(form)).Enabled,"stop eligibility independent of page state");
-            type.GetMethod("SetState",Hidden).Invoke(form,new object[]{service,t.GetField("Status").GetValue(service),"verified reason"});
+            type.GetMethod("SetState",Hidden,null,new[]{t,t.GetField("Status").FieldType,typeof(string)},null).Invoke(form,new object[]{service,t.GetField("Status").GetValue(service),"verified reason"});
             ((Label)t.GetField("Detail").GetValue(service)).Text="cosmetic";
             Check(((string)t.GetField("Outcome").GetValue(service)).Contains("verified reason"),"service outcome independent of caption");
         }
