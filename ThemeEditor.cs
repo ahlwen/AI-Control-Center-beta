@@ -45,6 +45,7 @@ namespace AIControlCenter {
             var names=Flow();names.Controls.Add(new Label{Text="Theme name",AutoSize=true,Margin=new Padding(0,6,10,0)});names.Controls.Add(nameBox);root.Controls.Add(names,0,0);
             root.Controls.Add(preview,0,1);var tabs=new ArcaneTabControl{Dock=DockStyle.Fill};root.Controls.Add(tabs,0,2);
             var colors=new TabPage("Colors");var images=new TabPage("Artwork");tabs.TabPages.AddRange(new[]{colors,images});
+            tabs.SelectedTab=colors;
             var palette=Grid(colors);foreach(string key in VisualTheme.Keys){
                 string field=key;var tools=Flow();var box=new ArcaneTextBox{Width=110,MaxLength=7,AccessibleName=field+" hex color"};fields.Add(field,box);tools.Controls.Add(box);
                 var picker=ActionButton(tools,"Choose...",delegate{

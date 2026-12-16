@@ -203,6 +203,8 @@ namespace AIControlCenter
             initialized=true;
             ControlsForState();
         }
+        void ShowVpnTab(){tabs.SelectedTab=tabs.TabPages.Contains(vpnPage)?vpnPage:settingsPage;}
+
         void ControlsForState()
         {
             bool enabled=initialized && !busy && !exitRequested;
@@ -218,7 +220,7 @@ namespace AIControlCenter
             allStart.Enabled=(enabled && workflows.Applications.Any(a=>workflows.Active.Members.Contains(a.Id) && Runtime(a).CanStart)) || (switches["tailscale"].Checked && vpnStart.Enabled) || services.Values.Any(s=>switches[s.Key].Checked && s.Start.Enabled);
             if(presetCancel!=null){allStart.Text="Cancel startup";allStart.Enabled=!presetCancel.IsCancellationRequested;}
             allStop.Enabled=(enabled && customStates.Values.Any(s=>s.CanClose)) || vpnStop.Enabled || services.Values.Any(s=>s.Stop.Enabled);
-            EnableSettings(tabs.TabPages[4],enabled);
+            EnableSettings(settingsPage,enabled);
             if(serviceUpdateActions!=null)serviceUpdateActions.Enabled=enabled;
         }
         async Task Run(Func<Task> action)
@@ -552,7 +554,7 @@ namespace AIControlCenter
                 string vpnWarning=await VpnExitDecision();
                 if(vpnWarning!=null)
                 {
-                    Show(); WindowState=FormWindowState.Normal; tabs.SelectedIndex=3;
+                    Show(); WindowState=FormWindowState.Normal; ShowVpnTab();
                     if(vpnWarning.Length!=0)MessageBox.Show(this,vpnWarning,Text);
                     return;
                 }

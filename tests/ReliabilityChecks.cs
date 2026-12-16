@@ -196,6 +196,10 @@ class ReliabilityChecks
     [DllImport("advapi32.dll",SetLastError=true)]
     static extern bool GetKernelObjectSecurity(IntPtr handle,int kind,byte[] descriptor,int length,out int required);
     static void DenyInspection(Process owned,string mask="0x1010"){
+        // On elevated runners the Framework can enable SeDebugPrivilege, bypassing
+        // the fixture's deny rules. Run these checks with ordinary process access.
+        if(new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
+            Process.LeaveDebugMode();
         var sid=WindowsIdentity.GetCurrent().User;
         int size;
         GetKernelObjectSecurity(owned.Handle,4,null,0,out size);

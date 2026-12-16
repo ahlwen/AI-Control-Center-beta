@@ -149,7 +149,7 @@ namespace AIControlCenter
                 using(var b=new SolidBrush(active?ArcaneTheme.Panel:ArcaneTheme.Background))e.Graphics.FillRectangle(b,r);
                 if(active)using(var b=new SolidBrush(ArcaneTheme.Gold))e.Graphics.FillRectangle(b,r.X,r.Bottom-3,r.Width,3);
                 TextRenderer.DrawText(e.Graphics,TabPages[i].Text,Font,r,active?ArcaneTheme.Text:ArcaneTheme.Muted,
-                    TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+                    TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine);
                 if(active && Focused && ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(r,-4,-4));
             }
         }

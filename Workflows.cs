@@ -97,9 +97,38 @@ namespace AIControlCenter
         public override string ToString() { return Name; }
     }
 
+    public class ServiceTab
+    {
+        // Either a built-in service key or RegisteredApp.Id. Order is the array order.
+        [XmlAttribute] public string Id;
+        [XmlAttribute] public bool Visible=true;
+    }
+
     public class Workflows
     {
         internal static readonly string[] BuiltIns={"ollama","comfy","tavern","tailscale"};
+        // Keep the display defaults independent of preset launch order.
+        static readonly string[] DefaultTabIds={"ollama","comfy","tavern","tailscale"};
+        static ServiceTab[] DefaultTabs(){
+            return DefaultTabIds.Select(id=>new ServiceTab{Id=id}).ToArray();
+        }
+        [XmlArrayItem("Tab")]
+        public ServiceTab[] ServiceTabs=DefaultTabs();
+
+        internal void ResetServiceTabs(){ServiceTabs=DefaultTabs();}
+
+        void NormalizeServiceTabs(HashSet<string> ids){
+            // Preserve the first occurrence, including hidden tabs. Registrations are opt-in.
+            var seen=new HashSet<string>();
+            var result=new List<ServiceTab>();
+            foreach(var tab in ServiceTabs??new ServiceTab[0]){
+                if(tab!=null && ids.Contains(tab.Id) && seen.Add(tab.Id))result.Add(tab);
+            }
+            foreach(string id in DefaultTabIds)
+                if(seen.Add(id))result.Add(new ServiceTab{Id=id});
+            ServiceTabs=result.ToArray();
+        }
+
         public List<RegisteredApp> Applications=new List<RegisteredApp>();
         public List<StartupPreset> Presets=new List<StartupPreset>();
         public string ActiveId, DefaultId;
@@ -131,6 +160,7 @@ namespace AIControlCenter
                 Guid id;if(!Guid.TryParseExact(app.Id,"N",out id) || !ids.Add(app.Id))throw new InvalidDataException("Duplicate or invalid application ID.");
                 app.Validate(false);
             }
+            NormalizeServiceTabs(ids);
             var presetIds=new HashSet<string>();var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach(var preset in Presets){
                 if(String.IsNullOrWhiteSpace(preset.Name) || preset.Name.Length>100 || !names.Add(preset.Name.Trim()) || String.IsNullOrWhiteSpace(preset.Id) || !presetIds.Add(preset.Id))throw new InvalidDataException("Preset names and IDs must be unique.");
@@ -142,6 +172,7 @@ namespace AIControlCenter
         }
         internal Workflows Copy(){
             return new Workflows{Revision=Revision,ActiveId=ActiveId,DefaultId=DefaultId,Applications=Applications.Select(a=>a.Copy()).ToList(),
+                ServiceTabs=ServiceTabs.Select(t=>new ServiceTab{Id=t.Id,Visible=t.Visible}).ToArray(),
                 Presets=Presets.Select(p=>p.Copy()).ToList()};
         }
         internal void Save(string path){

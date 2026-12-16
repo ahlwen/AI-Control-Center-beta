@@ -95,13 +95,130 @@ partial class Integration
         }
         throw new Exception(key+" expected "+state+" got "+State(key));
     }
+    static void CheckDynamicTabs(MainForm window)
+    {
+        var model=typeof(MainForm).GetField("workflows",Hidden);
+        var original=(Workflows)model.GetValue(window);
+        var tabs=(TabControl)typeof(MainForm).GetField("tabs",Hidden).GetValue(window);
+        var picker=(ComboBox)typeof(MainForm).GetField("tabPicker",Hidden).GetValue(window);
+        var previous=tabs.SelectedTab;
+        var utilities=tabs.TabPages.Cast<TabPage>().Where(p=>p.Name=="").ToArray();
+        var ollama=tabs.TabPages["ollama"];
+        var vpn=tabs.TabPages["tailscale"];
+        var plan=original.Copy();
+        var script=new RegisteredApp{Name="Launcher & helper",Target="helper.cmd"};
+        var tracked=new RegisteredApp{Name="Tracked",Target="tracked.exe",AllowClose=true};
+        plan.Applications.AddRange(new[]{script,tracked});
+        var members=plan.Active.Members.ToArray();
+        Action bind=()=>typeof(MainForm).GetMethod("BindWorkflows",Hidden).Invoke(window,null);
+        try {
+            model.SetValue(window,plan);
+            plan.ServiceTabs=new[]{new ServiceTab{Id=script.Id},new ServiceTab{Id="tailscale"},
+                new ServiceTab{Id=tracked.Id},new ServiceTab{Id="ollama",Visible=false},
+                new ServiceTab{Id="tavern",Visible=false},new ServiceTab{Id="comfy",Visible=false}};
+            bind();
+            Check(tabs.TabPages.Cast<TabPage>().Select(p=>p.Text).SequenceEqual(new[]{script.Name,"Tailscale",
+                tracked.Name,"Settings","Applications","Updates","Credits"}),"visible service order followed by utility pages");
+            Check(!ollama.IsDisposed && ollama.Parent==null && tabs.TabPages["tailscale"]==vpn &&
+                plan.Active.Members.SequenceEqual(members),"hidden service controls retained and VPN page reused");
+            var launcher=tabs.TabPages[script.Id];
+            tabs.SelectedTab=launcher;
+            ((Task)typeof(MainForm).GetMethod("ObserveCustom",Hidden).Invoke(window,new object[]{script})).GetAwaiter().GetResult();
+            typeof(MainForm).GetMethod("UpdateAppControls",Hidden).Invoke(window,null);
+            Check(launcher.Controls.Find("CustomStart",true).Single().Enabled &&
+                !launcher.Controls.Find("CustomStop",true).Single().Visible &&
+                launcher.Controls.Find("CustomReset",true).Single().Visible &&
+                launcher.Controls.Find("CustomStatus",true).Single().Text.Contains("Launch only"),
+                "launch-only tab shares runtime state and offers the launch guard");
+            tabs.SelectedTab=tabs.TabPages[tracked.Id];
+            var close=tabs.SelectedTab.Controls.Find("CustomStop",true).Single();
+            Check(close.Visible && !close.Enabled && !tabs.SelectedTab.Controls.Find("CustomReset",true).Single().Visible,
+                "graceful close waits for verified runtime capability");
+            plan=plan.Copy();model.SetValue(window,plan);
+            plan.Applications.Single(a=>a.Id==tracked.Id).Name="Renamed";
+            bind();
+            Check(tabs.SelectedTab.Text=="Renamed" && tabs.SelectedTab.Name==tracked.Id,"selection follows registration ID across edits");
+            plan.Applications.RemoveAll(a=>a.Id==tracked.Id);
+            bind();
+            Check(close.IsDisposed && tabs.SelectedTab==launcher,"orphaned page removed with safe selection fallback");
+            var many=Enumerable.Range(0,24).Select(i=>new RegisteredApp{Name="Long application name "+i,Target="example.exe"}).ToArray();
+            plan.Applications.AddRange(many);
+            plan.ServiceTabs=many.Select(a=>new ServiceTab{Id=a.Id}).ToArray();
+            bind();
+            picker.SelectedItem=utilities.Last();
+            typeof(ComboBox).GetMethod("OnSelectionChangeCommitted",Hidden).Invoke(picker,new object[]{EventArgs.Empty});
+            Check(picker.Visible && picker.Items.Count==tabs.TabCount && tabs.SelectedTab==utilities.Last(),
+                "overflow selector reaches Credits");
+            tabs.SelectedTab=tabs.TabPages[many.First().Id];
+            Check(picker.SelectedItem==tabs.SelectedTab,"tab selection updates overflow selector");
+            plan.ResetServiceTabs();
+            foreach(var tab in plan.ServiceTabs)tab.Visible=false;
+            bind();
+            typeof(MainForm).GetMethod("ShowVpnTab",Hidden).Invoke(window,null);
+            Check(tabs.TabPages.Cast<TabPage>().SequenceEqual(utilities) && tabs.SelectedTab.Text=="Settings",
+                "all hidden leaves utilities accessible and VPN exit navigation safe");
+        } finally {
+            model.SetValue(window,original);
+            bind();
+            tabs.SelectedTab=previous;
+        }
+        Check(tabs.TabPages["ollama"]==ollama && tabs.TabPages["tailscale"]==vpn,"restored layout reuses built-in controls");
+    }
+
+    static void CheckNavigation(MainForm window,Setup setup)
+    {
+        var tabs=(TabControl)typeof(MainForm).GetField("tabs",Hidden).GetValue(window);
+        var pages=(TabControl)typeof(Setup).GetField("pages",Hidden).GetValue(setup);
+        var original=tabs.TabPages.Cast<TabPage>().ToArray();
+        var selected=tabs.SelectedTab;
+        var vpn=original.Single(p=>p.Text=="Tailscale");
+        var settings=original.Single(p=>p.Text=="Settings");
+        var toggle=settings.Controls.Find("ShowArtwork",true).Single();
+        Check(selected.Text=="Ollama" && pages.SelectedTab.Text=="SillyTavern","default dashboard and setup pages");
+        foreach(var page in original){
+            tabs.SelectedTab=page;
+            Check(tabs.SelectedTab==page,"select "+page.Text);
+        }
+        var busy=typeof(MainForm).GetField("busy",Hidden);
+        var refresh=typeof(MainForm).GetMethod("ControlsForState",Hidden);
+        try {
+            tabs.TabPages.Remove(settings);
+            tabs.TabPages.Remove(vpn);
+            tabs.TabPages.Add(settings);
+            tabs.TabPages.Add(vpn);
+            tabs.SelectedTab=selected;
+            typeof(MainForm).GetMethod("ShowVpnTab",Hidden).Invoke(window,null);
+            Check(tabs.SelectedTab==vpn,"VPN navigation follows moved page");
+            busy.SetValue(window,true);
+            refresh.Invoke(window,null);
+            Check(!toggle.Enabled,"busy state disables moved Settings");
+            busy.SetValue(window,false);
+            typeof(MainForm).GetMethod("BindWorkflows",Hidden).Invoke(window,null);
+            Check(toggle.Enabled,"workflow binding restores moved Settings");
+            var target=pages.TabPages["comfy"];
+            pages.TabPages.Remove(target);
+            pages.TabPages.Add(target);
+            setup.SelectServicePage("comfy");
+            Check(pages.SelectedTab==target && target.Text=="ComfyUI","setup validation follows service key");
+        } finally {
+            busy.SetValue(window,false);
+            tabs.TabPages.Clear();
+            tabs.TabPages.AddRange(original);
+            tabs.SelectedTab=selected;
+            refresh.Invoke(window,null);
+        }
+    }
+
     static async Task Suite()
     {
         Check(Object.ReferenceEquals(form.Icon, Branding.ApplicationIcon) &&
               Object.ReferenceEquals(((NotifyIcon)Field("tray")).Icon, form.Icon),
               "main window and notification area use the embedded application icon");
         using(var setup = new Setup((AppSettings)Field("settings"), false))
+        {
+            CheckNavigation(form,setup);
             Check(Object.ReferenceEquals(setup.Icon, form.Icon), "setup uses the application icon");
+        }
         var appearance=(AppSettings)Field("settings");
         Check(appearance.ShowArtwork && appearance.ArtworkIntensity==35,"legacy settings receive workshop defaults");
         var artworkToggle=(CheckBox)form.Controls.Find("ShowArtwork",true)[0];
@@ -144,11 +261,17 @@ partial class Integration
             var saved=(System.Collections.Generic.Dictionary<string,CheckBox>)typeof(MainForm).GetField("switches",Hidden).GetValue(reopened);
             Check(saved.Where(pair=>pair.Value.Checked).Single().Key=="comfy","new form restores persisted toggles");
         }
+        var hiddenComfy=((Workflows)Field("workflows")).ServiceTabs.Single(t=>t.Id=="comfy");
+        hiddenComfy.Visible=false;
+        typeof(MainForm).GetMethod("RenderServiceTabs",Hidden).Invoke(form,null);
+        Check(!((TabControl)Field("tabs")).TabPages.ContainsKey("comfy"),"ComfyUI page hidden before preset start");
         await Call("StartGroup",false);
         Check(Count("comfy")==2 && Count("tavern")==1 && Count("ollama")==1,"ComfyUI-only Start All");
         await Call("StopAllManaged");
         await Call("RefreshStates");
         Check(servers.Keys.Cast<string>().All(k=>State(k)=="Offline") && !((Button)Field("allStop")).Enabled,"controller-launched servers stopped");
+        hiddenComfy.Visible=true;
+        typeof(MainForm).GetMethod("RenderServiceTabs",Hidden).Invoke(form,null);
         foreach(var toggle in toggles.Values)toggle.Checked=true;
         File.WriteAllText(Path.Combine(dir,"delay-bind"),"");
         using(var warming=External("comfy",false))
@@ -280,6 +403,7 @@ partial class Integration
             try {
                 while((bool)Field("busy")) await Task.Delay(50);
                 ((Timer)Field("refreshTimer")).Stop();
+                CheckDynamicTabs(form);
                 form.Hide(); await Suite();
             } catch(Exception ex) {
                 Console.WriteLine(ex); result=1; Application.ExitThread();

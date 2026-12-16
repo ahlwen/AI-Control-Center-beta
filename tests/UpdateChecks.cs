@@ -15,8 +15,8 @@ class UpdateChecks
     static void Check(bool v,string label){if(!v)throw new Exception(label);Console.WriteLine("PASS "+label);passed++;}
     static void Reject(Action f,string label){try{f();}catch(Exception){Check(true,label);return;}throw new Exception("Accepted "+label);}
     static MemoryStream Bytes(string s){return new MemoryStream(Encoding.UTF8.GetBytes(s));}
-    static readonly Version Installed=new Version(1,11,1,0);
-    const string tag="v1.11.2", name="AI-Control-Center-v1.11.2-Windows-x64.zip";
+    static readonly Version Installed=typeof(UpdateInstall).Assembly.GetName().Version;
+    static string tag,name;
     static string Asset(string file,string digest,int size){
         return "{\"name\":\""+file+"\",\"digest\":\"sha256:"+digest+"\",\"size\":"+size+",\"state\":\"uploaded\",\"browser_download_url\":\"https://github.com/"+ReleaseFeed.Repo+"/releases/download/"+tag+"/"+file+"\"}";
     }
@@ -99,23 +99,36 @@ class UpdateChecks
         }
         Check(File.ReadAllBytes(rescue.Target).SequenceEqual(File.ReadAllBytes(original)) && File.ReadAllBytes(rescue.Backup).SequenceEqual(File.ReadAllBytes(original)) && !File.Exists(rescue.Journal),"independent native worker restored exact executable without primary EXE or runtime config");
     }
-    static void Run(string root,string newer){
+    static void Run(string root,string newer,string profile,string package){
+        var target=System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(newer,"AIControlCenter.exe")).Version;
+        tag="v"+target.ToString(3);
+        name="AI-Control-Center-"+tag+"-Windows-x64.zip";
+        Check(Installed==System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(root,"AIControlCenter.exe")).Version,
+              "test harness uses the installed updater");
+        if(package!=null){
+            Check(Installed==new Version(1,11,1,0) && target==new Version(1,12,0,0),"v1.11.1 updater and v1.12.0 candidate");
+            Check(Path.GetFileName(package)==name && Path.GetFullPath(profile)==Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AIControlCenter"),
+                "release asset name and isolated profile");
+        }
         Check(new AppSettings().UpdateMode==UpdatePreference.Manual,"new and legacy profiles default to manual");
         Check(Enum.GetValues(typeof(UpdatePreference)).Cast<UpdatePreference>().All(m=>MainForm.InstallAtExit(m,true)==(m==UpdatePreference.InstallOnExit) && !MainForm.InstallAtExit(m,false)),"only explicit opt-in installs a complete package on exit");
         Reject(()=>UpdateInstall.RequireSpace(32*1024*1024),"insufficient disk space fixture");
         var install=new UpdateInstall(root);Directory.CreateDirectory(install.Stage);
-        string config=Path.Combine(root,"fixture-profile","settings.xml");
-        string prefs=ReleaseFeed.FileHash(config),presets=ReleaseFeed.FileHash(Path.Combine(root,"fixture-profile","workflows.xml"));
+        string config=Path.Combine(profile,"settings.xml");
+        string prefs=ReleaseFeed.FileHash(config),presets=ReleaseFeed.FileHash(Path.Combine(profile,"workflows.xml"));
         var dir=Path.Combine(root,"checks");Directory.CreateDirectory(dir);
-        string source=Path.Combine(dir,"fixture.zip");MakePackage(source,newer,null);
-        string digest=ReleaseFeed.FileHash(source),line=digest+"  "+name+"\n";
+        string source=package??Path.Combine(dir,"fixture.zip");
+        if(package==null)MakePackage(source,newer,null);
+        string digest=ReleaseFeed.FileHash(source),line=digest+"  "+name+Environment.NewLine;
+        if(package!=null)Check(File.ReadAllText(package+".sha256")==line,"exact release ZIP and checksum");
         byte[] payload=File.ReadAllBytes(source);
         string json="{\"tag_name\":\""+tag+"\",\"draft\":false,\"prerelease\":false,\"body\":\"fixture notes\",\"assets\":["+
             Asset(name,digest,payload.Length)+","+Asset(name+".sha256",digest,line.Length)+"]}";
         var release=Parse(json);
-        Check(release.Version==new Version(1,11,2,0) && release.body=="fixture notes","new stable release and notes");
-        Check(Parse(json.Replace(tag,"v1.11.1"))==null && Parse(json.Replace(tag,"v1.7.99"))==null,"equal and older releases skipped");
-        Check(Parse(json.Replace(tag,"v1.12.0")).Version>Installed,"numeric minor version comparison");
+        Check(release.Version==target && release.body=="fixture notes","new stable release and notes");
+        Check(Parse(json.Replace(tag,"v"+Installed.ToString(3)))==null && Parse(json.Replace(tag,"v1.7.99"))==null,"equal and older releases skipped");
+        Check(Parse(json.Replace(tag,"v1.13.0")).Version>Installed,"numeric minor version comparison");
         Check(Parse(json.Replace("\"draft\":false","\"draft\":true"))==null && Parse(json.Replace("\"prerelease\":false","\"prerelease\":true"))==null,"draft and prerelease ignored");
         Reject(()=>Parse(json.Replace("github.com/","example.invalid/")),"untrusted asset URL");
         Reject(()=>Parse(json.Replace("sha256:","md5:")),"invalid API digest");
@@ -156,18 +169,19 @@ class UpdateChecks
         try{File.WriteAllText(config,"<invalid");Reject(()=>install.Apply(release,candidate,()=>install.Boot(true)),"actual replacement startup failure rolls back");}
         finally{File.WriteAllBytes(config,fixtureSettings);}
         Check(old==ReleaseFeed.FileHash(install.Target),"previous executable restored byte for byte");
+        if(package!=null)Check(install.Boot(true),"restored v1.11.1 acknowledges startup with the original profile");
         install.Unpack(install.Package,release,candidate);
         File.WriteAllText(install.Journal,old+"\n"+ReleaseFeed.FileHash(candidate)+"\n");
         File.Replace(candidate,install.Target,install.Backup);install.Recover();
         Check(old==ReleaseFeed.FileHash(install.Target),"interrupted swap recovered");
         install.Unpack(install.Package,release,candidate);
         install.Apply(release,candidate,()=>install.Boot(true));
-        Check(ReleaseFeed.FileHash(install.Target)==ReleaseFeed.FileHash(Path.Combine(newer,"AIControlCenter.exe")) && old==ReleaseFeed.FileHash(install.Backup),"actual Windows v1.11.1 to v1.11.2 swap and native startup acknowledgement");
+        Check(ReleaseFeed.FileHash(install.Target)==ReleaseFeed.FileHash(Path.Combine(newer,"AIControlCenter.exe")) && old==ReleaseFeed.FileHash(install.Backup),"actual Windows v"+Installed.ToString(3)+" to "+tag+" swap and native startup acknowledgement");
         Check(install.Boot(false),"actual restarted Windows application confirmed readiness and stayed open");
         foreach(var instance in System.Diagnostics.Process.GetProcessesByName("AIControlCenter")){
             using(instance){try{if(String.Equals(instance.MainModule.FileName,install.Target,StringComparison.OrdinalIgnoreCase)){instance.Kill();instance.WaitForExit();}}catch(System.ComponentModel.Win32Exception){}}
         }
-        Check(prefs==ReleaseFeed.FileHash(config) && presets==ReleaseFeed.FileHash(Path.Combine(root,"fixture-profile","workflows.xml")),"settings and presets preserved byte for byte");
+        Check(prefs==ReleaseFeed.FileHash(config) && presets==ReleaseFeed.FileHash(Path.Combine(profile,"workflows.xml")),"settings and presets preserved byte for byte");
         Reject(()=>install.Apply(release,candidate,()=>true),"install equal version refused");
         release.Version=new Version(1,7,0,0);Reject(()=>install.Apply(release,candidate,()=>true),"downgrade refused");
         foreach(var entry in new[]{"../escape","C:/escape","AIControlCenter.exe"}){
@@ -176,5 +190,5 @@ class UpdateChecks
         }
         Check(!File.Exists(Path.Combine(root,"escape")),"no archive traversal");
     }
-    [STAThread] static int Main(string[] args){try{Run(args[0],args[1]);Console.WriteLine(passed+" updater checks passed.");return 0;}catch(Exception ex){Console.WriteLine(ex);return 1;}}
+    [STAThread] static int Main(string[] args){try{Run(args[0],args[1],args[2],args.Length>3?args[3]:null);Console.WriteLine(passed+" updater checks passed.");return 0;}catch(Exception ex){Console.WriteLine(ex);return 1;}}
 }

@@ -52,7 +52,8 @@ namespace AIControlCenter
                 appList.Items.Clear();appList.Items.AddRange(workflows.Applications.ToArray());
                 if(appList.Items.Count>0)appList.SelectedItem=workflows.Applications.FirstOrDefault(a=>a.Id==selected)??workflows.Applications[0];
             }finally{binding=false;restoringSwitch=false;}
-            if(allStop!=null && tabs.TabCount>=5)ControlsForState();
+            if(utilityPages!=null)RenderServiceTabs();
+            if(allStop!=null && settingsPage!=null)ControlsForState();
         }
         void AddPresetControls(FlowLayoutPanel bar){
             presetPicker.Margin=new Padding(0,6,8,0);bar.Controls.Add(presetPicker);bar.Controls.SetChildIndex(presetPicker,0);
@@ -98,12 +99,14 @@ namespace AIControlCenter
             }
             bar.Controls.AddRange(new Control[]{appStart,appStop,appReset});
             appList.SelectedIndexChanged+=delegate{if(!binding)UpdateAppControls();};
-            appStart.Click+=async delegate{var a=appList.SelectedItem as RegisteredApp;if(a!=null)await Run(async delegate{await StartCustom(a);await RefreshCustom();});};
-            appStop.Click+=async delegate{var a=appList.SelectedItem as RegisteredApp;if(a!=null && ConfirmStop(a.Name))await Run(async delegate{if(!await CloseCustom(a))MessageBox.Show(this,Runtime(a).Status,Text);await RefreshCustom();});};
-            appReset.Click+=delegate{var a=appList.SelectedItem as RegisteredApp;if(a==null || busy)return;
+            WireAppActions(appStart,appStop,appReset,()=>appList.SelectedItem as RegisteredApp);
+        }
+        void WireAppActions(Button start,Button stop,Button reset,Func<RegisteredApp> current){
+            start.Click+=async delegate{var a=current();if(a!=null)await Run(async delegate{await StartCustom(a);await RefreshCustom();});};
+            stop.Click+=async delegate{var a=current();if(a!=null && ConfirmStop(a.Name))await Run(async delegate{if(!await CloseCustom(a))MessageBox.Show(this,Runtime(a).Status,Text);await RefreshCustom();});};
+            reset.Click+=delegate{var a=current();if(a==null || busy)return;
                 if(MessageBox.Show(this,"Confirm that the launched application has exited. Reset its launch guard?",Text,MessageBoxButtons.YesNo)==DialogResult.Yes){
                     var s=Runtime(a);s.Sent=false;s.CanStart=true;UpdateAppControls();}};
-            BindWorkflows();
         }
         void ManageApp(string action){
             var next=workflows.Copy();var selected=appList.SelectedItem as RegisteredApp;
@@ -119,14 +122,19 @@ namespace AIControlCenter
                 if(next.Applications.Any(other=>other.Id!=a.Id && SamePath(other.Target,a.Target)))throw new IOException("This target is already registered.");
                 if(action=="Register")next.Applications.Add(a);
             }
-            SaveWorkflows(next);customStates.Remove(a.Id);
+            SaveWorkflows(next);customStates.Remove(a.Id);ControlsForState();
         }
         void UpdateAppControls(){
-            var app=appList.SelectedItem as RegisteredApp;var state=app==null?null:Runtime(app);
+            SetAppControls(appList.SelectedItem as RegisteredApp,appStatus,appStart,appStop,appReset);
+            foreach(var view in customPages.Values)
+                SetAppControls(view.App,view.Status,view.Start,view.Stop,view.Reset);
+        }
+        void SetAppControls(RegisteredApp app,Label status,Button start,Button stop,Button reset){
+            var state=app==null?null:Runtime(app);
             bool enabled=initialized && !busy && !exitRequested;
-            appStatus.Text=state==null?"Register a local application to use it in presets.":state.Status+"  "+state.Evidence;
-            appStart.Enabled=enabled && state!=null && state.CanStart;appStop.Enabled=enabled && state!=null && state.CanClose;
-            appReset.Visible=app!=null && app.LaunchOnly && app.Detect;appReset.Enabled=enabled && state!=null && state.Sent && !Alive(state.Owned);
+            status.Text=state==null?"Register a local application to use it in presets.":state.Status+"  "+state.Evidence;
+            start.Enabled=enabled && state!=null && state.CanStart;stop.Enabled=enabled && state!=null && state.CanClose;
+            reset.Visible=app!=null && app.LaunchOnly && app.Detect;reset.Enabled=enabled && state!=null && state.Sent && !Alive(state.Owned);
         }
     }
 }

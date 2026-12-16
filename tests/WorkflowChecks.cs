@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Windows.Forms;
 using System.Threading.Tasks;
 using AIControlCenter;
 
@@ -12,7 +13,211 @@ partial class Integration
     static object StateValue(RegisteredApp a,string field){
         var obj=((IDictionary)Field("customStates"))[a.Id];return obj.GetType().GetField(field,Hidden).GetValue(obj);
     }
+    static void EditTabs(MainForm window,bool confirm,Action<TabManager> edit)
+    {
+        using(var editor=window.CreateTabManager(owner=>confirm)){
+            Exception error=null;
+            editor.Shown+=delegate{
+                try{edit(editor);}
+                catch(Exception ex){error=ex;}
+                finally{if(editor.DialogResult==DialogResult.None)editor.DialogResult=DialogResult.Cancel;}
+            };
+            editor.ShowDialog();
+            if(error!=null)throw new Exception("Manage Tabs check failed",error);
+        }
+    }
+
+    static Button TabAction(Control parent,string text)
+    {
+        return parent.Controls.Cast<Control>().SelectMany(c=>c.Controls.Cast<Control>())
+            .SelectMany(c=>c.Controls.OfType<Button>()).Single(b=>b.Text.Replace("&","")==text);
+    }
+
+    static void CheckTabManager()
+    {
+        string folder=Directory.CreateDirectory(Path.Combine(dir,"tab editor")).FullName;
+        string settings=Path.Combine(folder,"settings.xml"),path=Path.Combine(folder,"workflows.xml");
+        var config=new AppSettings();
+        var plan=Workflows.Default(config);
+        var app=new RegisteredApp{Name=new string('W',95)+" & A",Target=Path.Combine(dir,"WorkflowFixture.exe")};
+        plan.Applications.Add(app);
+        plan.Active.Members.Add(app.Id);
+        var members=plan.Active.Members.ToArray();
+        ProfileFiles.Setup(settings,path,config,plan);
+        string revision=ProfileFiles.Revision(path);
+        var sameName=app.Copy();
+        sameName.Id=Guid.NewGuid().ToString("N");
+        sameName.Target=Path.Combine(dir,"other.exe");
+        var duplicatePlan=plan.Copy();
+        duplicatePlan.Applications.Add(sameName);
+        duplicatePlan.ServiceTabs=duplicatePlan.ServiceTabs.Concat(new[]{new ServiceTab{Id=Guid.NewGuid().ToString("N")}}).ToArray();
+        using(var editor=new TabManager(duplicatePlan,id=>id,next=>{},owner=>false)){
+            var available=(ListBox)editor.Controls.Find("AvailableApps",true).Single();
+            var order=(CheckedListBox)editor.Controls.Find("TabOrder",true).Single();
+            Check(order.Items.Count==4 && available.Items.Count==2 &&
+                  available.GetItemText(available.Items[1]).Contains(sameName.Target),
+                  "editor skips deleted registrations and distinguishes identical names by target");
+        }
+        using(var window=new MainForm(settings)){
+            var tabs=(TabControl)typeof(MainForm).GetField("tabs",Hidden).GetValue(window);
+            var utilities=tabs.TabPages.Cast<TabPage>().Where(p=>p.Name=="").ToArray();
+            var settingsPage=utilities.Single(p=>p.Text=="Settings");
+            tabs.SelectedTab=settingsPage;
+            Check(settingsPage.Controls.Find("ManageTabs",true).Length==1,"Settings exposes Manage Tabs");
+            EditTabs(window,false,editor=>{
+                var order=(CheckedListBox)editor.Controls.Find("TabOrder",true).Single();
+                var apps=(ListBox)editor.Controls.Find("AvailableApps",true).Single();
+                Check(order.CheckedItems.Count==4 && !TabAction(editor,"Remove tab").Enabled &&
+                    !TabAction(editor,"Move up").Enabled,"built-ins start checked and cannot be removed");
+                Check(apps.Items.Count==1 && apps.Items[0].ToString()==app.Name && apps.HorizontalScrollbar,
+                    "available list preserves long names");
+                order.SetItemChecked(0,false);
+                TabAction(editor,"Add tab").PerformClick();
+                TabAction(editor,"Cancel").PerformClick();
+            });
+            Check(ProfileFiles.Revision(path)==revision && tabs.TabPages.ContainsKey("ollama") &&
+                  !tabs.TabPages.ContainsKey(app.Id),"cancel leaves profile and dashboard unchanged");
+            EditTabs(window,false,editor=>{
+                var order=(CheckedListBox)editor.Controls.Find("TabOrder",true).Single();
+                order.SetItemChecked(0,false);
+                TabAction(editor,"Move down").PerformClick();
+                Check(!order.GetItemChecked(1) && order.GetItemChecked(0),"visibility follows a reordered tab");
+                TabAction(editor,"Add tab").PerformClick();
+                Check(!TabAction(editor,"Add tab").Enabled && !TabAction(editor,"Move down").Enabled &&
+                    order.GetItemChecked(4) && order.HorizontalExtent>order.Width,"custom tab added once with scrollable name");
+                TabAction(editor,"Move up").PerformClick();
+                TabAction(editor,"Restore Default Layout").PerformClick();
+                Check(order.Items.Count==5 && !order.GetItemChecked(1),"declining reset preserves edits");
+                TabAction(editor,"Apply").PerformClick();
+            });
+            Check(tabs.SelectedTab==settingsPage && tabs.TabPages.Cast<TabPage>().Skip(4).SequenceEqual(utilities) &&
+                  tabs.TabPages.Cast<TabPage>().Take(4).Select(p=>p.Name).SequenceEqual(new[]{"comfy","tavern",app.Id,"tailscale"}),
+                  "apply immediately updates visible order while retaining utility pages and selection");
+        }
+        using(var window=new MainForm(settings)){
+            var tabs=(TabControl)typeof(MainForm).GetField("tabs",Hidden).GetValue(window);
+            Check(tabs.TabPages.ContainsKey(app.Id) && !tabs.TabPages.ContainsKey("ollama") &&
+                  tabs.SelectedTab.Name=="comfy","managed tabs persist across restart");
+            EditTabs(window,false,editor=>{
+                var order=(CheckedListBox)editor.Controls.Find("TabOrder",true).Single();
+                order.SelectedIndex=3;
+                TabAction(editor,"Remove tab").PerformClick();
+                Check(TabAction(editor,"Add tab").Enabled,"removed application is available again");
+                TabAction(editor,"Apply").PerformClick();
+            });
+            var saved=Workflows.ReadFile(path);
+            Check(!tabs.TabPages.ContainsKey(app.Id) && saved.Applications.Single().Id==app.Id &&
+                  saved.Active.Members.SequenceEqual(members),"removal preserves registration and preset");
+            EditTabs(window,true,editor=>{
+                TabAction(editor,"Add tab").PerformClick();
+                TabAction(editor,"Restore Default Layout").PerformClick();
+                TabAction(editor,"Apply").PerformClick();
+            });
+            saved=Workflows.ReadFile(path);
+            Check(saved.ServiceTabs.All(t=>t.Visible) && saved.ServiceTabs.Select(t=>t.Id).SequenceEqual(Workflows.BuiltIns)
+                  && tabs.TabPages.Cast<TabPage>().Take(4).Select(p=>p.Name).SequenceEqual(Workflows.BuiltIns)
+                  && saved.Applications.Single().Id==app.Id && saved.Active.Members.SequenceEqual(members),
+                  "confirmed reset restores live and persisted defaults without changing presets");
+        }
+    }
+
+    static void ServiceTabChecks(){
+        CheckTabManager();
+        string folder=Directory.CreateDirectory(Path.Combine(dir,"tab profile")).FullName;
+        string path=Path.Combine(folder,"workflows.xml"), settings=Path.Combine(folder,"settings.xml");
+        var legacy=new AppSettings{IncludeOllama=false,IncludeComfy=true};
+        var plan=Workflows.Load(path,legacy);
+        var defaults=new[]{"ollama","comfy","tavern","tailscale"};
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(defaults) && plan.ServiceTabs.All(t=>t.Visible),
+              "fresh layout is independent of startup switches");
+        var app=new RegisteredApp{Name="Example",Target=Path.Combine(dir,"WorkflowFixture.exe")};
+        plan.Applications.Add(app);
+        plan.Active.Members.Add(app.Id);
+        var members=plan.Active.Members.ToArray();
+        ProfileFiles.Setup(settings,path,legacy,plan);
+
+        // Simulate a v1.11.1 profile with an existing registration and no layout.
+        var xml=new System.Xml.XmlDocument();
+        xml.Load(path);
+        xml.DocumentElement.RemoveChild(xml.SelectSingleNode("/Workflows/ServiceTabs"));
+        xml.Save(path);
+        string original=File.ReadAllText(path);
+        plan=Workflows.Load(path,legacy);
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(defaults) && plan.ServiceTabs.All(t=>t.Visible)
+              && File.ReadAllText(path)==original,"legacy layout defaults without rewriting the profile");
+        var draft=plan.Copy();
+        draft.ServiceTabs.Single(t=>t.Id=="comfy").Visible=false;
+        Check(plan.ServiceTabs.All(t=>t.Visible),"draft layout is isolated");
+        draft.ServiceTabs=new[]{new ServiceTab{Id=app.Id},draft.ServiceTabs.Single(t=>t.Id=="comfy"),
+            new ServiceTab{Id="ollama"},new ServiceTab{Id="tailscale"},new ServiceTab{Id="tavern"}};
+        draft.Applications.Single().Name="Renamed";
+        draft.Save(path);
+        var order=new[]{app.Id,"comfy","ollama","tailscale","tavern"};
+        plan=Workflows.ReadFile(path);
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(order) && !plan.ServiceTabs.Single(t=>t.Id=="comfy").Visible
+              && plan.Applications.Single().Id==app.Id && plan.Active.Members.SequenceEqual(members),
+              "tab order and visibility survive rename and reload without changing preset order");
+
+        using(var reopened=new MainForm(settings)){
+            var pages=(TabControl)typeof(MainForm).GetField("tabs",Hidden).GetValue(reopened);
+            Check(pages.SelectedTab.Name==app.Id && pages.SelectedTab.Text=="Renamed" &&
+                  pages.TabPages.Cast<TabPage>().Select(t=>t.Text).SequenceEqual(new[]{"Renamed","Ollama",
+                      "Tailscale","SillyTavern","Settings","Applications","Updates","Credits"}),
+                  "startup renders saved order, hidden built-ins and current registration names");
+        }
+
+        foreach(bool personal in new[]{false,true}){
+            string archive=Path.Combine(folder,personal?"private.accbackup":"portable.accbackup");
+            using(var backup=PortableProfile.Current(folder,personal))backup.Write(archive);
+            using(var restored=PortableProfile.Read(archive)){
+                Check(restored.Plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(order)
+                      && restored.Plan.ServiceTabs.First().Id==restored.Plan.Applications.Single().Id
+                      && !restored.Plan.ServiceTabs.Single(t=>t.Id=="comfy").Visible,
+                      "backup preserves layout and registration link, private="+personal);
+            }
+        }
+        string destination=Directory.CreateDirectory(Path.Combine(folder,"restored")).FullName;
+        string restoredPath=Path.Combine(destination,"workflows.xml");
+        var empty=new AppSettings();
+        ProfileFiles.Setup(Path.Combine(destination,"settings.xml"),restoredPath,empty,Workflows.Default(empty));
+        File.Copy(Path.Combine(folder,"portable.accbackup"),Path.Combine(destination,PortableProfile.Pending));
+        PortableProfile.Finish(destination,false);
+        var applied=Workflows.ReadFile(restoredPath);
+        Check(applied.ServiceTabs.Select(t=>t.Id).SequenceEqual(order) && applied.Applications.Single().Id==app.Id
+              && !applied.ServiceTabs.Single(t=>t.Id=="comfy").Visible,"restore applies layout to another profile");
+
+        plan.ResetServiceTabs();
+        plan.Save(path);
+        plan=Workflows.ReadFile(path);
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(defaults) && plan.ServiceTabs.All(t=>t.Visible)
+              && plan.Active.Members.SequenceEqual(members) && plan.Applications.Single().Id==app.Id,
+              "persisted reset preserves registrations and presets");
+        File.WriteAllText(path,"<broken");
+        bool reviewed;
+        Check(ProfileFiles.Review(settings,message=>true,out reviewed) && reviewed
+              && Workflows.ReadFile(path).ServiceTabs.Select(t=>t.Id).SequenceEqual(order),
+              "profile recovery restores previous layout");
+
+        xml.Load(path);
+        xml.SelectSingleNode("/Workflows/ServiceTabs").InnerXml=
+            "<Tab Id='comfy' Visible='false'/><Tab Id='comfy'/><Tab/><Tab Id='unknown'/>"+
+            "<Tab Id='"+Guid.NewGuid().ToString("N")+"'/><Tab Id='"+app.Id+"'/>";
+        xml.Save(path);
+        plan=Workflows.ReadFile(path);
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(new[]{"comfy",app.Id,"ollama","tavern","tailscale"})
+              && !plan.ServiceTabs.First().Visible && plan.ServiceTabs.Skip(1).All(t=>t.Visible),
+              "drop duplicate and stale references and append missing built-ins");
+        plan.Applications.Clear();
+        plan.Active.Members.Remove(app.Id);
+        foreach(var tab in plan.ServiceTabs)tab.Visible=false;
+        plan.Save(path);
+        plan=Workflows.ReadFile(path);
+        Check(plan.ServiceTabs.Length==4 && plan.ServiceTabs.All(t=>!t.Visible && t.Id!=app.Id)
+              && plan.Active.Members.Contains("comfy"),"deletion prunes the custom tab and all-hidden layout stays valid");
+    }
+
     static async Task WorkflowChecks(){
+        ServiceTabChecks();
         var model=(Workflows)Field("workflows");var before=model.Copy();
         string path=Path.Combine(dir,"roundtrip.xml");
         var legacy=new AppSettings{IncludeComfy=true,IncludeTavern=false,IncludeTailscale=false};
@@ -59,7 +264,21 @@ partial class Integration
                 string script=Path.Combine(dir,"workflow sample"+ext),result=Path.Combine(dir,"ran"+ext+".txt");
                 File.WriteAllText(script,"@echo off\r\n> \"ran"+ext+".txt\" echo %~1\r\n");
                 var batch=new RegisteredApp{Name="Script",Target=script,Arguments="\"hello world\""};
-                await Call("StartCustom",batch);await Call("StartCustom",batch);
+                if(ext==".cmd"){
+                    var withTab=draft.Copy();
+                    withTab.Applications.Add(batch);
+                    withTab.ServiceTabs=new[]{new ServiceTab{Id=batch.Id}};
+                    bind.Invoke(form,new object[]{withTab});
+                    await Call("RefreshCustom");
+                    var page=((TabControl)Field("tabs")).TabPages[batch.Id];
+                    var start=page.Controls.Find("CustomStart",true).Single();
+                    Check(start.Enabled,"custom tab ready before script launch");
+                    typeof(Button).GetMethod("OnClick",Hidden).Invoke(start,new object[]{EventArgs.Empty});
+                    for(int wait=0;wait<100 && (bool)Field("busy");wait++)await Task.Delay(50);
+                    Check(!(bool)Field("busy") && !start.Enabled && (bool)StateValue(batch,"Sent"),
+                          "tab launch updates shared launch guard");
+                }else await Call("StartCustom",batch);
+                await Call("StartCustom",batch);
                 for(int i=0;i<40 && !File.Exists(result);i++)await Task.Delay(100);
                 Check(File.ReadAllText(result).Trim()=="hello world" && (bool)StateValue(batch,"Sent"),"launch-only guard and safe argument delivery "+ext);
             }
