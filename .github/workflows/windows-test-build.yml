@@ -2,7 +2,7 @@ name: Windows test build
 
 on:
   push:
-    branches: [main, feature/v1.12.1-stabilization, feature/v1.13-audit-closure]
+    branches: [main, feature/v1.12.1-stabilization, feature/v1.13-audit-closure, feature/arcane-cycles-easter-egg]
   pull_request:
     branches: [main]
   workflow_call:
@@ -55,9 +55,12 @@ jobs:
           "CANDIDATE_TAG=v$($identity.Version.ToString(3))" >> $env:GITHUB_ENV
 
       - name: Measure isolated WinForms workloads
-        if: github.ref == 'refs/heads/feature/v1.13-audit-closure'
+        if: github.ref == 'refs/heads/feature/v1.13-audit-closure' || github.ref == 'refs/heads/feature/arcane-cycles-easter-egg'
         timeout-minutes: 5
         run: .\tests\Run-Benchmarks.ps1
+
+      - name: Verify isolated window and simulation
+        run: .\tests\Run-Cycles.ps1
 
       - name: Run dashboard, service, custom tab and security fixtures
         timeout-minutes: 10

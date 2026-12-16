@@ -23,6 +23,7 @@ namespace AIControlCenter
                 Image=null };
             using(var largeIcon=new Icon(Branding.ApplicationIcon,64,64))emblem.Image=largeIcon.ToBitmap();
             emblem.Disposed+=delegate {emblem.Image.Dispose();}; hero.Controls.Add(emblem);
+            WireEmblem(emblem);
             var title=new Label {Tag="ThemeTitle",Text="AI Control Center",AutoSize=true,Location=new Point(80,37),
                 Font=new Font("Segoe UI Semibold",20),ForeColor=ArcaneTheme.Text,BackColor=Color.Transparent};
             var version=new Label {Name="ThemeCaption",Tag="ThemeHeading",Text="PERSONALIZATION",AutoSize=true,
