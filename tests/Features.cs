@@ -21,8 +21,41 @@ partial class Integration
             return base.Git(directory,args);
         }
     }
+    static async Task MaintenanceChecks(){
+        string exe=Path.Combine(dir,"ollama.exe");
+        var commands=new Updates(delegate{});
+        string result=await commands.Command(exe,"maintenance output",dir);
+        Check(result.Length==262144 && result.All(c=>c=='a'),"maintenance drains large stdout and stderr concurrently");
+        try{await commands.Command(exe,"maintenance failure",dir);throw new Exception("accepted command failure");}
+        catch(IOException ex){Check(ex.Message.Contains("17") && ex.Message.Contains("fixture failure"),"ordinary maintenance failure preserves exit code and stderr");}
+        using(var other=Process.Start(new ProcessStartInfo(exe,"maintenance unrelated"){WorkingDirectory=dir,UseShellExecute=false,CreateNoWindow=true})){
+            try{
+                foreach(bool cancel in new[]{false,true}){
+                    string marker=cancel?"cancel":"timeout";
+                    using(var source=new System.Threading.CancellationTokenSource()){
+                        var runner=new Updates(delegate{},source.Token,cancel?10000:2500);
+                        var clock=Stopwatch.StartNew();
+                        var task=runner.Command(exe,"maintenance "+marker,dir);
+                        string file=Path.Combine(dir,marker+".pid");
+                        for(int i=0;i<100 && !File.Exists(file);i++)await Task.Delay(20);
+                        await Task.Delay(50);
+                        using(var owned=Process.GetProcessById(Int32.Parse(File.ReadAllText(file)))){
+                            Check(!owned.HasExited && !task.IsCompleted,"maintenance returns control while helper runs "+marker);
+                            if(cancel)source.Cancel();
+                            try{await task;throw new Exception("Stalled maintenance succeeded");}
+                            catch(OperationCanceledException){Check(cancel,"maintenance cancellation distinguished");}
+                            catch(TimeoutException){Check(!cancel,"maintenance timeout distinguished");}
+                            Check(clock.ElapsedMilliseconds<8000 && owned.WaitForExit(1000) && !other.HasExited,
+                                "bounded cleanup preserves unrelated same-name process "+marker);
+                        }
+                    }
+                }
+            }finally{if(!other.HasExited){other.Kill();other.WaitForExit(2000);}}
+        }
+    }
     static async Task Features()
     {
+        await MaintenanceChecks();
         var settings=(AppSettings)Field("settings");
         Check(settings.TavernAppMode && settings.ComfyAppMode && settings.TavernHost=="127.0.0.1" && settings.ComfyHost=="localhost","v1.1 XML gains browser defaults without replacing preferences");
         string front=Frontend.Address(settings.ComfyHost,Port("comfy"));
@@ -62,8 +95,21 @@ partial class Integration
         var cfg=new AppSettings{TavernDirectory=local};
         var plan=await git.Check("tavern",cfg);
         Check(!plan.Current && plan.Target!=plan.Before,"upstream update detected");
-        form.UpdateCheckOverride=(k,c)=>Task.FromResult(plan);
         Func<Task> maintain=()=>Call("Run",new Func<Task>(()=>Call("Maintain",servers["tavern"])));
+        form.AllowUpdate=true;
+        form.UpdateCheckOverride=async (key,configuration)=>{
+            var source=(System.Threading.CancellationTokenSource)Field("maintenanceCancel");
+            await new Updates(delegate{},source.Token,10000).Command(Path.Combine(dir,"ollama.exe"),"maintenance closing",dir);
+            return plan;
+        };
+        var checking=maintain();
+        for(int i=0;i<100 && !File.Exists(Path.Combine(dir,"closing.pid"));i++)await Task.Delay(50);
+        Check(!checking.IsCompleted && (bool)Field("busy"),"maintenance check active before close");
+        form.Close();
+        await checking;
+        Check(!form.IsDisposed && !(bool)Field("busy") && Field("maintenanceCancel")==null &&
+            ((Label)Field("updateStatus")).Text.Contains("cancelled"),"close cancels maintenance and releases busy state");
+        form.UpdateCheckOverride=(k,c)=>Task.FromResult(plan);
         form.AllowUpdate=false;
         int count=Count("tavern");
         await maintain();

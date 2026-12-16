@@ -570,6 +570,13 @@ namespace AIControlCenter
             if(exitRequested) return;
             if(settings.MinimizeToTray && !explicitExit && e.CloseReason==CloseReason.UserClosing) { Hide(); return; }
             explicitExit=false;
+            if(busy && maintenanceCancel!=null){
+                var pending=maintenanceCancel;
+                if(!pending.IsCancellationRequested && ConfirmUpdate(
+                    "Cancel maintenance? The current command will stop. Installation may be incomplete. Close again after cancellation to exit.")
+                    && maintenanceCancel==pending)pending.Cancel();
+                return;
+            }
             if(busy && presetCancel!=null){presetCancel.Cancel();return;}
             if(busy) { MessageBox.Show(this,"A service operation is in progress. Close again when it finishes.",Text); return; }
             if(e.CloseReason==CloseReason.UserClosing && TryUpdateExit()){CancelBackground();return;}

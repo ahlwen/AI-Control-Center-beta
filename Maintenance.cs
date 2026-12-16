@@ -6,6 +6,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -21,7 +22,27 @@ namespace AIControlCenter
     internal class Updates
     {
         readonly Action<string> output;
-        internal Updates(Action<string> output) { this.output=output; }
+        const int CheckMs=60000, RemoteMs=30000, FetchMs=300000, InstallMs=1800000, CleanupMs=2000;
+        readonly CancellationToken cancellation;
+        readonly int overrideLimit;
+        internal Updates(Action<string> output,CancellationToken cancellation=default(CancellationToken),int timeoutMs=0) {
+            this.output=output;this.cancellation=cancellation;overrideLimit=timeoutMs;
+        }
+        static async Task<string> Drain(StreamReader reader,int limit,bool enforceLimit){
+            using(reader){
+                var text=new StringBuilder();
+                char[] buffer=new char[4096];
+                int count;
+                while((count=await reader.ReadAsync(buffer,0,buffer.Length).ConfigureAwait(false))>0)
+                    text.Append(buffer,0,Math.Min(count,limit-text.Length));
+                if(enforceLimit && text.Length==limit)throw new IOException("Command output exceeded the supported limit.");
+                return text.ToString().Trim();
+            }
+        }
+        static void ObserveFailure(Task task){
+            task.ContinueWith(t=>{var ignored=t.Exception;},CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted|TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
+        }
         static void Need(bool condition,string message) { if(!condition) throw new InvalidOperationException(message); }
         static bool EqualPath(string a,string b)
         { return String.Equals(Path.GetFullPath(a).TrimEnd('\\','/'),Path.GetFullPath(b).TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase); }
@@ -43,22 +64,48 @@ namespace AIControlCenter
                 info.EnvironmentVariables["GIT_CONFIG_GLOBAL"]="NUL";
             }
             output(Path.GetFileName(exe)+" "+args);
-            using(var p=new Process{StartInfo=info})
-            {
-                var captured=new StringBuilder();
-                var errors=new StringBuilder();
-                p.OutputDataReceived+=(sender,e)=>{if(e.Data!=null){if(captured.Length<4194304)captured.AppendLine(e.Data.Substring(0,Math.Min(e.Data.Length,4194304-captured.Length))); if(!readRemote)output(e.Data);}};
-                p.ErrorDataReceived+=(sender,e)=>{if(e.Data!=null){if(errors.Length<16384)errors.AppendLine(e.Data.Substring(0,Math.Min(e.Data.Length,16384-errors.Length))); if(!readRemote)output(e.Data);}};
-                p.Start(); p.StandardInput.Close(); p.BeginOutputReadLine(); p.BeginErrorReadLine();
-                if(git && args.Contains("ls-remote ") && !await Task.Run(()=>p.WaitForExit(30000))){
-                    try{p.Kill();}catch(InvalidOperationException){}
-                    throw new TimeoutException("Upstream version check timed out.");
+            int limit=overrideLimit>0?overrideLimit:git && args.Contains("ls-remote ")?RemoteMs:
+                git && args.Contains("fetch ")?FetchMs:
+                args.StartsWith("upgrade ") || args.StartsWith("-s -m pip install ") || (git && args.Contains("merge --ff-only"))?InstallMs:CheckMs;
+            string name=Path.GetFileName(exe);
+            string[] result=await Task.Run(async delegate {
+                cancellation.ThrowIfCancellationRequested();
+                using(var p=new Process{StartInfo=info}){
+                    p.Start();
+                    // Keep the original process handle. Never search by name or follow child processes.
+                    IntPtr handle=p.Handle;
+                    var clock=Stopwatch.StartNew();
+                    p.StandardInput.Close();
+                    var stdoutReader=p.StandardOutput;
+                    var stderrReader=p.StandardError;
+                    var stdout=Task.Run(()=>Drain(stdoutReader,4194304,true));
+                    var stderr=Task.Run(()=>Drain(stderrReader,16384,false));
+                    var streams=Task.WhenAll(stdout,stderr);
+                    ObserveFailure(streams);
+                    while(!p.WaitForExit(100)){
+                        if(!cancellation.IsCancellationRequested && clock.ElapsedMilliseconds<limit)continue;
+                        string cleanup="";
+                        try{
+                            if(!p.HasExited)p.Kill();
+                            if(!p.WaitForExit(CleanupMs))cleanup=" Exit could not be confirmed.";
+                        }catch(InvalidOperationException){if(!p.HasExited)cleanup=" Exit could not be confirmed.";}
+                        catch(System.ComponentModel.Win32Exception){cleanup=" Exit could not be confirmed.";}
+                        if(cancellation.IsCancellationRequested)throw new OperationCanceledException(name+" cancelled."+cleanup,cancellation);
+                        throw new TimeoutException(name+" timed out."+cleanup);
+                    }
+                    // A helper can exit while a descendant still holds a pipe open.
+                    if(await Task.WhenAny(streams,Task.Delay(CleanupMs,cancellation))!=streams){
+                        cancellation.ThrowIfCancellationRequested();
+                        throw new TimeoutException(name+" timed out draining output.");
+                    }
+                    string[] lines=await streams;
+                    cancellation.ThrowIfCancellationRequested();
+                    if(p.ExitCode!=0)throw new IOException(name+" exited with "+p.ExitCode+". "+(readRemote?"":lines[1]));
+                    return lines;
                 }
-                await Task.Run(()=>p.WaitForExit());
-                if(captured.Length>=4194304)throw new IOException("Command output exceeded the supported limit.");
-                if(p.ExitCode!=0) throw new IOException(Path.GetFileName(exe)+" exited with "+p.ExitCode+". "+errors.ToString().Trim());
-                return captured.ToString().Trim();
-            }
+            });
+            if(!readRemote)foreach(string value in result)if(value.Length>0)output(value);
+            return result[0];
         }
         internal virtual Task<string> Git(string dir,string args)
         {
@@ -240,16 +287,34 @@ namespace AIControlCenter
         protected virtual bool ConfirmUpdate(string message)
         { return MessageBox.Show(this,message,Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes; }
 
+        CancellationTokenSource maintenanceCancel;
         internal Func<string,AppSettings,Task<UpdatePlan>> UpdateCheckOverride {get;set;}
         async Task Maintain(Service s)
         {
             updateOutput.Clear();
-            var updater=new Updates(UpdateLine);
+            using(var cancel=new CancellationTokenSource()){
+                maintenanceCancel=cancel;
+                try{
+                    using(var timer=new System.Windows.Forms.Timer{Interval=1000}){
+                        var elapsed=Stopwatch.StartNew();
+                        timer.Tick+=delegate{
+                            string label=updateStatus.Text.Split('|')[0].TrimEnd();
+                            updateStatus.Text=label+" | "+(int)elapsed.Elapsed.TotalSeconds+"s elapsed";
+                        };
+                        timer.Start();
+                        await MaintainCore(s,cancel.Token);
+                    }
+                }finally{maintenanceCancel=null;}
+            }
+        }
+        async Task MaintainCore(Service s,CancellationToken token){
+            var updater=new Updates(UpdateLine,token);
             try
             {
                 if(settings.Problem(s.Key)!=null) throw new IOException(settings.Problem(s.Key));
                 updateStatus.Text="Checking "+s.Name+"…";
                 var plan=await (UpdateCheckOverride==null?updater.Check(s.Key,settings):UpdateCheckOverride(s.Key,settings));
+                token.ThrowIfCancellationRequested();
                 if(plan.Current){updateStatus.Text=s.Name+" is up to date.";return;}
                 UpdateLine(plan.Method+" | Installed: "+plan.Before);
                 bool matrix=plan.Manager!=null;
@@ -259,15 +324,17 @@ namespace AIControlCenter
                     if(!ConfirmUpdate("Open your installed Stability Matrix yourself. In Stability Matrix, open Packages → ComfyUI → Check for Updates. Is an update available that you want to install?"))
                     { updateStatus.Text="Manager check finished. No update requested.";return; }
                 }
-                else if(!ConfirmUpdate("Update "+s.Name+" from "+plan.Before+" to "+plan.Target+" using "+plan.Method+"?\n\nA running server will stop. Active generation may be interrupted."))
+                else if(!ConfirmUpdate("Update "+s.Name+" from "+plan.Before+" to "+plan.Target+" using "+plan.Method+"?\n\nA running server will stop. Active generation may be interrupted. Installation commands stop after 30 minutes. Cancelling or timing out can leave partial changes."))
                 {updateStatus.Text="Cancelled before installation.";return;}
                 var observed=await Inspect(s);
+                token.ThrowIfCancellationRequested();
                 if(observed.Problem!=null || (observed.Pid!=0 && !observed.Healthy) || observed.PendingPid!=0 ||
                     (observed.Pid==0 && LauncherAlive(s))) throw new IOException("Cannot confirm a stable server state. "+observed.Problem);
                 bool wasOnline=observed.Healthy;
                 if(wasOnline) UpdateLine("Stopping "+s.Name+" for maintenance.");
                 if(wasOnline && !await StopWithIntent(s,"Maintenance stop requested")) throw new IOException("Server shutdown was unsuccessful. Update cancelled.");
                 var stopped=await Inspect(s);
+                token.ThrowIfCancellationRequested();
                 if(stopped.Pid!=0 || stopped.PendingPid!=0 || stopped.Problem!=null) throw new IOException("Server port is not free. Update cancelled.");
                 updateStatus.Text="Updating "+s.Name+"…";
                 if(matrix)
@@ -281,6 +348,7 @@ namespace AIControlCenter
                     UpdateLine("Installed revision: "+after);
                 }
                 else await plan.Install();
+                token.ThrowIfCancellationRequested();
                 if(wasOnline)
                 {
                     await StartService(s);
@@ -294,8 +362,15 @@ namespace AIControlCenter
                 }
                 updateStatus.Text=s.Name+" update verified.";UpdateLine(updateStatus.Text);
             }
+            catch(OperationCanceledException ex){Interrupted("Maintenance cancelled.",ex);return;}
+            catch(TimeoutException ex){Interrupted("Maintenance timed out.",ex);return;}
             catch(Exception ex){updateStatus.Text="Maintenance incomplete — see output.";UpdateLine(ex.Message);UpdateLine("Check the service tab for its current state before retrying.");}
             await RefreshStates();
+        }
+        void Interrupted(string status,Exception ex){
+            updateStatus.Text=status;
+            UpdateLine(status+" "+ex.Message);
+            UpdateLine("Check the service and any separate installer before restarting or retrying. Changes may be incomplete.");
         }
     }
 }

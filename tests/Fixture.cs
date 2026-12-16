@@ -9,6 +9,17 @@ class Fixture
 {
     static void Main(string[] args)
     {
+        if(args[0]=="maintenance"){
+            if(args[1]=="output"){
+                for(int i=0;i<256;i++){Console.Out.Write(new string('a',1024));Console.Error.Write(new string('b',1024));}
+                return;
+            }
+            if(args[1]=="failure"){Console.Error.Write("fixture failure");Environment.ExitCode=17;return;}
+            using(var current=System.Diagnostics.Process.GetCurrentProcess())
+                File.WriteAllText(args[1]+".pid",current.Id.ToString());
+            Thread.Sleep(30000);
+            return;
+        }
         string key=args[0]=="serve"?"ollama":"comfy";
         int port=key=="ollama"?new Uri("http://"+Environment.GetEnvironmentVariable("OLLAMA_HOST")).Port:int.Parse(args[2]);
         string folder=Environment.GetEnvironmentVariable("ACC_TEST_DIR");
