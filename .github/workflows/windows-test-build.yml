@@ -2,7 +2,7 @@ name: Windows test build
 
 on:
   push:
-    branches: [main, feature/v1.12.1-stabilization]
+    branches: [main, feature/v1.12.1-stabilization, feature/v1.13-audit-closure]
   pull_request:
     branches: [main]
   workflow_call:
