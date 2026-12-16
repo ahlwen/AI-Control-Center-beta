@@ -23,7 +23,7 @@ namespace AIControlCenter
         bool updating,staged,installRequested;
         internal bool UpdateRestart;
         internal Action ConfirmStartup;
-        internal void FinishUpdateProbe(){allowClose=true;BeginInvoke(new Action(Close));}
+        internal void FinishUpdateProbe(){allowClose=true;BeginInvoke(new Action(()=>{if(!WindowClosed)Close();}));}
         void AddUpdates(TableLayoutPanel grid){
             int row=grid.RowCount++;
             grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -58,14 +58,14 @@ namespace AIControlCenter
             checkUpdate.Enabled=!updating;getUpdate.Enabled=!updating && offered!=null && !staged;applyUpdate.Enabled=!updating && staged;
         }
         async Task UpdateAction(bool download,bool automatic){
-            if(updating || exitRequested || IsDisposed)return;
+            if(updating || exitRequested || WindowClosed)return;
             events.Record(Area.Updater,download?Decision.Download:Decision.Checking,true);updating=true;UpdateButtons();
             try{
                 if(!download){
                     offered=null;staged=false;releaseNotes.Clear();downloadProgress.Value=0;
                     appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · Checking GitHub…";
                     offered=await ReleaseFeed.Latest(ReleaseFeed.Installed,updateCancel.Token);
-                    if(IsDisposed)return;
+                    if(WindowClosed)return;
                     if(offered==null){appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · No newer stable release.";return;}
                     releaseNotes.Text=offered.body??"";
                     appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · Available "+offered.tag_name;
@@ -78,22 +78,22 @@ namespace AIControlCenter
                 string temp=Path.Combine(updater.Stage,Guid.NewGuid().ToString("N")+".tmp");
                 string binary=Path.Combine(updater.Stage,Guid.NewGuid().ToString("N")+".exe");
                 try{
-                    var progress=new Progress<int>(p=>{if(!IsDisposed){downloadProgress.Value=p;downloadProgress.Invalidate();}});
+                    var progress=new Progress<int>(p=>{if(!WindowClosed){downloadProgress.Value=p;downloadProgress.Invalidate();}});
                     await ReleaseFeed.Download(offered,temp,((IProgress<int>)progress).Report,updateCancel.Token);
                     await Task.Run(()=>updater.Unpack(temp,offered,binary));updateCancel.Token.ThrowIfCancellationRequested();
                     if(File.Exists(updater.Package))File.Replace(temp,updater.Package,null);else File.Move(temp,updater.Package);
                     staged=true;appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · "+offered.tag_name+" verified and ready.";
                     if(automatic && settings.UpdateMode==UpdatePreference.Download)tray.ShowBalloonTip(6000,"Update ready","Open Updates and choose Install and restart to approve installation.",ToolTipIcon.Info);
                 }finally{if(File.Exists(temp))File.Delete(temp);if(File.Exists(binary))File.Delete(binary);}
-            }catch(Exception ex){events.Record(Area.Updater,Decision.Failed,true,ex.HResult);if(!IsDisposed)appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · "+(ex is OperationCanceledException?"Check or download timed out. Try again.":ex.GetBaseException().Message);}
-            finally{updating=false;if(!IsDisposed)UpdateButtons();}
+            }catch(Exception ex){events.Record(Area.Updater,Decision.Failed,true,ex.HResult);if(!WindowClosed)appUpdateStatus.Text="Installed v"+ReleaseFeed.Installed.ToString(3)+" · "+(ex is OperationCanceledException?"Check or download timed out. Try again.":ex.GetBaseException().Message);}
+            finally{updating=false;if(!WindowClosed)UpdateButtons();}
         }
         internal static bool InstallAtExit(UpdatePreference mode,bool ready){return ready && mode==UpdatePreference.InstallOnExit;}
         bool TryUpdateExit(){
             if(!installRequested && !InstallAtExit(settings.UpdateMode,staged))return false;
             try{
                 updater.Prepare();updater.Begin(false,!installRequested);
-                allowClose=true;refreshTimer.Stop();tray.Visible=false;BeginInvoke(new Action(Close));
+                allowClose=true;refreshTimer.Stop();tray.Visible=false;BeginInvoke(new Action(()=>{if(!WindowClosed)Close();}));
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"Update could not start");staged=false;UpdateButtons();}
             installRequested=false;return true;
         }

@@ -115,14 +115,16 @@ namespace AIControlCenter
             MinimumSize = new Size(930, 660); Size = new Size(1080, 780);
             AutoScaleMode=AutoScaleMode.Font; StartPosition = FormStartPosition.CenterScreen; BackColor = ArcaneTheme.Background; ForeColor = ArcaneTheme.Text;
             Font = new Font("Segoe UI", 9F); BuildServices(); ApplyServiceSettings(); BuildUI(); ApplySurface(); ControlsForState();
-            Disposed+=delegate{CancelBackground();if(presetCancel!=null)presetCancel.Cancel();health.Dispose();};
+
             refreshTimer.Interval=2500;
             refreshTimer.Tick+=async delegate { await Tick(); };
             Shown+=async delegate {
                 if(fresh && UpdateRestart){allowClose=true;Close();return;}
                 if(fresh && !Configure(true,false)){allowClose=true;Close();return;}
                 await Run(async delegate { await RefreshStates(); if(!UpdateRestart && !RecoveryReviewed)await StartGroup(true); });
+                if(WindowClosed || exitRequested || allowClose)return;
                 if(initialized && ConfirmStartup!=null)ConfirmStartup();
+                if(WindowClosed || exitRequested || allowClose)return;
                 refreshTimer.Start();
                 if(!UpdateRestart && !RecoveryReviewed && settings.UpdateMode!=UpdatePreference.Manual)await UpdateAction(false,true);
             };
@@ -308,12 +310,62 @@ namespace AIControlCenter
         }
         void SetState(Service s,State state,string detail)
         { s.Status=state;if(s.StatusLabel!=null){s.StatusLabel.Text=Caption(state);s.StatusLabel.ForeColor=ArcaneTheme.Status(s.StatusLabel.Text);s.StatusLabel.AccessibleDescription=detail;}if(s.Detail!=null)s.Detail.Text="127.0.0.1:"+s.Port+(String.IsNullOrEmpty(detail)?"":"   •   "+detail); }
-        async Task RefreshGpu()
-        {
-            try { var psi=new ProcessStartInfo(Safety.Tool("nvidia-smi.exe"),"--query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw --format=csv,noheader,nounits") {UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}; using(Process p=Process.Start(psi)){var read=Safety.ReadLimited(p.StandardOutput,16384);var drain=Safety.ReadLimited(p.StandardError,8192);if(!await Task.Run(()=>p.WaitForExit(2000))){p.Kill();throw new TimeoutException();}string line=await read;await drain;string[] a=line.Trim().Split(',');if(a.Length>=4){int temp=Int32.Parse(a[0].Trim()),util=Int32.Parse(a[1].Trim()),used=Int32.Parse(a[2].Trim()),total=Int32.Parse(a[3].Trim());gpuLabel.Text="GPU  "+temp+"°C   "+util+"%"+(a.Length>4?"   "+a[4].Trim()+" W":"");vramBar.Maximum=Math.Max(1,total);vramBar.Value=Math.Min(used,vramBar.Maximum);vramBar.Invalidate();vramLabel.Text=(used/1024.0).ToString("0.0")+" / "+(total/1024.0).ToString("0.0")+" GB VRAM";return;}} }catch{} gpuLabel.Text="GPU monitoring unavailable";vramLabel.Text="VRAM —";vramBar.Value=0;vramBar.Invalidate();
+        volatile bool releasing;
+        bool WindowClosed { get { return releasing || Disposing || IsDisposed; } }
+        protected override void Dispose(bool disposing){
+            if(disposing && !releasing){
+                releasing=true;
+                refreshTimer.Stop();refreshTimer.Dispose();
+                CancelBackground();
+                if(gpuCancel!=null)gpuCancel.Cancel();
+                if(presetCancel!=null)presetCancel.Cancel();
+                if(maintenanceCancel!=null)maintenanceCancel.Cancel();
+                updateCancel.Cancel();
+                var menu=tray.ContextMenuStrip;tray.Dispose();if(menu!=null)menu.Dispose();health.Dispose();
+                // Releasing a process wrapper does not terminate a leave-running service.
+                foreach(var service in services.Values)if(service.Root!=null)service.Root.Dispose();
+                foreach(var state in customStates.Values)if(state.Owned!=null)state.Owned.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+        internal virtual async Task<string> GpuSample(CancellationToken token){
+            var psi=new ProcessStartInfo(Safety.Tool("nvidia-smi.exe"),
+                "--query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw --format=csv,noheader,nounits"){
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+            using(Process p=Process.Start(psi)){
+                var streams=Task.WhenAll(Safety.ReadLimited(p.StandardOutput,16384),Safety.ReadLimited(p.StandardError,8192));
+                bool exited=await Task.Run(delegate{
+                    var clock=Stopwatch.StartNew();
+                    while(!p.WaitForExit(100)){
+                        if(!token.IsCancellationRequested && clock.ElapsedMilliseconds<2000)continue;
+                        try{p.Kill();}catch(InvalidOperationException){}
+                        return false;
+                    }
+                    return true;
+                }).ConfigureAwait(false);
+                var output=await streams.ConfigureAwait(false);
+                return exited?output[0]:null;
+            }
+        }
+        async Task RefreshGpu(CancellationToken token){
+            try{
+                string line=await GpuSample(token);
+                if(token.IsCancellationRequested || WindowClosed)return;
+                if(line!=null){
+                    string[] a=line.Trim().Split(',');
+                    if(a.Length>=4){
+                        int temp=Int32.Parse(a[0].Trim()),util=Int32.Parse(a[1].Trim()),used=Int32.Parse(a[2].Trim()),total=Int32.Parse(a[3].Trim());
+                        gpuLabel.Text="GPU  "+temp+"°C   "+util+"%"+(a.Length>4?"   "+a[4].Trim()+" W":"");
+                        vramBar.Maximum=Math.Max(1,total);vramBar.Value=Math.Min(used,vramBar.Maximum);vramBar.Invalidate();
+                        vramLabel.Text=(used/1024.0).ToString("0.0")+" / "+(total/1024.0).ToString("0.0")+" GB VRAM";return;
+                    }
+                }
+            }catch(Exception){ /* GPU metrics are optional. */ }
+            if(token.IsCancellationRequested || WindowClosed)return;
+            gpuLabel.Text="GPU monitoring unavailable";vramLabel.Text="VRAM —";vramBar.Value=0;vramBar.Invalidate();
         }
         // A hidden service page may have no handle. Marshal output through the form.
-        void Log(Service s,string line) { if(s.Log==null||s.Log.IsDisposed)return; if(line.Length>4096)line=line.Substring(0,4096); if(InvokeRequired){try{Invoke(new Action<Service,string>(Log),s,line);}catch{}return;} if(s.Log.TextLength>90000)s.Log.Text=s.Log.Text.Substring(45000); s.Log.AppendText("["+DateTime.Now.ToString("HH:mm:ss")+"] "+line+Environment.NewLine); }
+        void Log(Service s,string line) { if(WindowClosed||!IsHandleCreated||s.Log==null||s.Log.IsDisposed)return; if(line.Length>4096)line=line.Substring(0,4096); if(InvokeRequired){try{Invoke(new Action<Service,string>(Log),s,line);}catch{}return;} if(s.Log.TextLength>90000)s.Log.Text=s.Log.Text.Substring(45000); s.Log.AppendText("["+DateTime.Now.ToString("HH:mm:ss")+"] "+line+Environment.NewLine); }
         void OpenUrl(string url) { try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception ex){MessageBox.Show("Could not open browser: "+ex.Message,"AI Control Center",MessageBoxButtons.OK,MessageBoxIcon.Error);} }
     }
     static class Program

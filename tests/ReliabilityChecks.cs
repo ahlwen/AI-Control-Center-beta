@@ -129,6 +129,43 @@ class ReliabilityChecks
             "unreadable staged pair preserves both working files and evidence");
     }
 
+    static void Lifetime(string dir){
+        Directory.CreateDirectory(dir);
+        string path=Path.Combine(dir,"settings.xml");
+        var cfg=new AppSettings{ManageOllama=false,ManageTavern=false,ManageComfy=false,ManageVpn=false};
+        ProfileFiles.Setup(path,Path.Combine(dir,"workflows.xml"),cfg,Workflows.Default(cfg));
+        using(var form=new ProbeForm(path)){
+            form.Sample=new TaskCompletionSource<string>();
+            var label=(Label)typeof(MainForm).GetField("gpuLabel",Hidden).GetValue(form);
+            int updates=0;label.TextChanged+=delegate{updates++;};
+            var pending=form.PollGpu();
+            form.Dispose();
+            Check(form.GpuToken.IsCancellationRequested,"dispose cancels pending GPU work");
+            form.Sample.SetResult("30,40,50,60,70");Pump(pending);
+            Check(updates==0,"late GPU completion cannot update disposed controls");
+        }
+        using(var form=new ProbeForm(path)){
+            form.UpdateRestart=true;form.Probe=port=>new int[0];form.Show();
+            var timer=(System.Windows.Forms.Timer)typeof(MainForm).GetField("refreshTimer",Hidden).GetValue(form);
+            var clock=Stopwatch.StartNew();
+            while(!timer.Enabled && clock.ElapsedMilliseconds<8000){Application.DoEvents();Thread.Sleep(10);}
+            Check(timer.Enabled,"shutdown fixture initialized");
+            form.Sample=new TaskCompletionSource<string>();
+            var pending=form.PollGpu();
+            form.BlockTray=new ManualResetEventSlim();
+            Task monitoring=(Task)typeof(MainForm).GetMethod("Tick",Hidden).Invoke(form,null);
+            var monitor=(CancellationTokenSource)typeof(MainForm).GetField("background",Hidden).GetValue(form);
+            Check(monitor!=null && !monitoring.IsCompleted,"passive monitoring active during close");
+            int closed=0;form.FormClosed+=delegate{closed++;};
+            form.Close();form.Close();
+            Check(form.GpuToken.IsCancellationRequested && monitor.IsCancellationRequested,"close cancels pending sample and monitoring");
+            form.BlockTray.Set();Pump(monitoring);form.BlockTray.Dispose();
+            clock.Restart();
+            while(!form.IsDisposed && clock.ElapsedMilliseconds<6000){Application.DoEvents();Thread.Sleep(10);}
+            Check(form.IsDisposed && closed==1,"stalled sample allows bounded single shutdown");
+            form.Sample.SetException(new IOException("late probe failure"));Pump(pending);
+        }
+    }
     static void StartupCheck(string dir){
         Directory.CreateDirectory(dir);
         string s=Path.Combine(dir,"settings.xml");
@@ -173,6 +210,16 @@ class ReliabilityChecks
         }
     }
     class ProbeForm:MainForm {
+        internal TaskCompletionSource<string> Sample;
+        internal CancellationToken GpuToken {get;private set;}
+        internal ManualResetEventSlim BlockTray;
+        internal override string ReadTray(string path){
+            if(BlockTray!=null)BlockTray.Wait(8000);
+            return "Closed";
+        }
+        internal override Task<string> GpuSample(CancellationToken token){
+            GpuToken=token;return Sample==null?Task.FromResult<string>(null):Sample.Task;
+        }
         internal Func<int,int[]> Probe;
         internal int HttpCalls;
         internal TaskCompletionSource<bool> Delayed;
@@ -469,6 +516,7 @@ class ReliabilityChecks
     [STAThread] static int Main(string[] args){
         if(args.Length==1 && (args[0]=="serve" || args[0]=="list")){File.WriteAllText(args[0]+".entered","");Thread.Sleep(120000);return 0;}
         try{Config(Directory.CreateDirectory(Path.Combine(args[0],"config")).FullName);
+            Lifetime(Path.Combine(args[0],"lifetime"));
             StartupCheck(Path.Combine(args[0],"startup"));HttpChecks(Path.Combine(args[0],"startup","settings.xml"));
             IdentityChecks(Path.Combine(args[0],"process"),args[1]);
             Console.WriteLine(passed+" reliability checks passed.");return 0;

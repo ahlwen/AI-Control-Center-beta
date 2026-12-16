@@ -234,11 +234,22 @@ namespace AIControlCenter
         }
         async Task Tick()
         {
+            if(WindowClosed || exitRequested || allowClose)return;
             RefreshSystem();
-            if(busy || !poll.IsCompleted || exitRequested) return;
+            if(busy || !poll.IsCompleted)return;
             background=new CancellationTokenSource();poll=BackgroundPass(background);
             await poll;
-            if(!gpuBusy && !IsDisposed && !exitRequested && !busy) { gpuBusy=true; try { await RefreshGpu(); } finally { gpuBusy=false; } }
+            if(!gpuBusy && !WindowClosed && !allowClose && !exitRequested && !busy)await PollGpu();
+        }
+        CancellationTokenSource gpuCancel;
+        Task gpuWork=Task.FromResult(0);
+        internal async Task PollGpu(){
+            if(gpuBusy || WindowClosed || exitRequested)return;
+            using(var source=new CancellationTokenSource()){
+                gpuBusy=true;gpuCancel=source;
+                try{gpuWork=RefreshGpu(source.Token);await gpuWork;}
+                finally{gpuBusy=false;gpuCancel=null;}
+            }
         }
         bool gpuBusy;
 
@@ -582,11 +593,16 @@ namespace AIControlCenter
             if(e.CloseReason==CloseReason.UserClosing && TryUpdateExit()){CancelBackground();return;}
             if(settings.StopOnExit && !ConfirmStop("managed servers on exit")) return;
             exitRequested=true;CancelBackground();
+            if(gpuCancel!=null)gpuCancel.Cancel();
             ControlsForState();
             try
             {
-                await poll;
+                // Cancelled passive probes check their token before publishing results.
+                var draining=Task.WhenAll(poll,gpuWork);
+                if(await Task.WhenAny(draining,Task.Delay(2500))==draining)await draining;
+                if(WindowClosed)return;
                 string failures=settings.StopOnExit?await StopGroup():"";
+                if(WindowClosed)return;
                 if(failures!="")
                 {
                     Show(); WindowState=FormWindowState.Normal;
@@ -594,6 +610,7 @@ namespace AIControlCenter
                     return;
                 }
                 string vpnWarning=await VpnExitDecision();
+                if(WindowClosed)return;
                 if(vpnWarning!=null)
                 {
                     Show(); WindowState=FormWindowState.Normal; ShowVpnTab();
@@ -601,9 +618,9 @@ namespace AIControlCenter
                     return;
                 }
                 allowClose=true;
-                BeginInvoke(new Action(Close));
+                BeginInvoke(new Action(()=>{if(!WindowClosed)Close();}));
             }
-            finally { if(!allowClose) { exitRequested=false; ControlsForState(); } }
+            finally { if(!WindowClosed && !allowClose) { exitRequested=false; ControlsForState(); } }
         }
         bool explicitExit;
     }
