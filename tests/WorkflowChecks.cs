@@ -12,7 +12,94 @@ partial class Integration
     static object StateValue(RegisteredApp a,string field){
         var obj=((IDictionary)Field("customStates"))[a.Id];return obj.GetType().GetField(field,Hidden).GetValue(obj);
     }
+    static void ServiceTabChecks(){
+        string folder=Directory.CreateDirectory(Path.Combine(dir,"tab profile")).FullName;
+        string path=Path.Combine(folder,"workflows.xml"), settings=Path.Combine(folder,"settings.xml");
+        var legacy=new AppSettings{IncludeOllama=false,IncludeComfy=true};
+        var plan=Workflows.Load(path,legacy);
+        var defaults=new[]{"ollama","comfy","tavern","tailscale"};
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(defaults) && plan.ServiceTabs.All(t=>t.Visible),
+              "fresh layout is independent of startup switches");
+        var app=new RegisteredApp{Name="Example",Target=Path.Combine(dir,"WorkflowFixture.exe")};
+        plan.Applications.Add(app);
+        plan.Active.Members.Add(app.Id);
+        var members=plan.Active.Members.ToArray();
+        ProfileFiles.Setup(settings,path,legacy,plan);
+
+        // Simulate a v1.11.1 profile with an existing registration and no layout.
+        var xml=new System.Xml.XmlDocument();
+        xml.Load(path);
+        xml.DocumentElement.RemoveChild(xml.SelectSingleNode("/Workflows/ServiceTabs"));
+        xml.Save(path);
+        string original=File.ReadAllText(path);
+        plan=Workflows.Load(path,legacy);
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(defaults) && plan.ServiceTabs.All(t=>t.Visible)
+              && File.ReadAllText(path)==original,"legacy layout defaults without rewriting the profile");
+        var draft=plan.Copy();
+        draft.ServiceTabs.Single(t=>t.Id=="comfy").Visible=false;
+        Check(plan.ServiceTabs.All(t=>t.Visible),"draft layout is isolated");
+        draft.ServiceTabs=new[]{new ServiceTab{Id=app.Id},draft.ServiceTabs.Single(t=>t.Id=="comfy"),
+            new ServiceTab{Id="ollama"},new ServiceTab{Id="tailscale"},new ServiceTab{Id="tavern"}};
+        draft.Applications.Single().Name="Renamed";
+        draft.Save(path);
+        var order=new[]{app.Id,"comfy","ollama","tailscale","tavern"};
+        plan=Workflows.ReadFile(path);
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(order) && !plan.ServiceTabs.Single(t=>t.Id=="comfy").Visible
+              && plan.Applications.Single().Id==app.Id && plan.Active.Members.SequenceEqual(members),
+              "tab order and visibility survive rename and reload without changing preset order");
+
+        foreach(bool personal in new[]{false,true}){
+            string archive=Path.Combine(folder,personal?"private.accbackup":"portable.accbackup");
+            using(var backup=PortableProfile.Current(folder,personal))backup.Write(archive);
+            using(var restored=PortableProfile.Read(archive)){
+                Check(restored.Plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(order)
+                      && restored.Plan.ServiceTabs.First().Id==restored.Plan.Applications.Single().Id
+                      && !restored.Plan.ServiceTabs.Single(t=>t.Id=="comfy").Visible,
+                      "backup preserves layout and registration link, private="+personal);
+            }
+        }
+        string destination=Directory.CreateDirectory(Path.Combine(folder,"restored")).FullName;
+        string restoredPath=Path.Combine(destination,"workflows.xml");
+        var empty=new AppSettings();
+        ProfileFiles.Setup(Path.Combine(destination,"settings.xml"),restoredPath,empty,Workflows.Default(empty));
+        File.Copy(Path.Combine(folder,"portable.accbackup"),Path.Combine(destination,PortableProfile.Pending));
+        PortableProfile.Finish(destination,false);
+        var applied=Workflows.ReadFile(restoredPath);
+        Check(applied.ServiceTabs.Select(t=>t.Id).SequenceEqual(order) && applied.Applications.Single().Id==app.Id
+              && !applied.ServiceTabs.Single(t=>t.Id=="comfy").Visible,"restore applies layout to another profile");
+
+        plan.ResetServiceTabs();
+        plan.Save(path);
+        plan=Workflows.ReadFile(path);
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(defaults) && plan.ServiceTabs.All(t=>t.Visible)
+              && plan.Active.Members.SequenceEqual(members) && plan.Applications.Single().Id==app.Id,
+              "persisted reset preserves registrations and presets");
+        File.WriteAllText(path,"<broken");
+        bool reviewed;
+        Check(ProfileFiles.Review(settings,message=>true,out reviewed) && reviewed
+              && Workflows.ReadFile(path).ServiceTabs.Select(t=>t.Id).SequenceEqual(order),
+              "profile recovery restores previous layout");
+
+        xml.Load(path);
+        xml.SelectSingleNode("/Workflows/ServiceTabs").InnerXml=
+            "<Tab Id='comfy' Visible='false'/><Tab Id='comfy'/><Tab/><Tab Id='unknown'/>"+
+            "<Tab Id='"+Guid.NewGuid().ToString("N")+"'/><Tab Id='"+app.Id+"'/>";
+        xml.Save(path);
+        plan=Workflows.ReadFile(path);
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(new[]{"comfy",app.Id,"ollama","tavern","tailscale"})
+              && !plan.ServiceTabs.First().Visible && plan.ServiceTabs.Skip(1).All(t=>t.Visible),
+              "drop duplicate and stale references and append missing built-ins");
+        plan.Applications.Clear();
+        plan.Active.Members.Remove(app.Id);
+        foreach(var tab in plan.ServiceTabs)tab.Visible=false;
+        plan.Save(path);
+        plan=Workflows.ReadFile(path);
+        Check(plan.ServiceTabs.Length==4 && plan.ServiceTabs.All(t=>!t.Visible && t.Id!=app.Id)
+              && plan.Active.Members.Contains("comfy"),"deletion prunes the custom tab and all-hidden layout stays valid");
+    }
+
     static async Task WorkflowChecks(){
+        ServiceTabChecks();
         var model=(Workflows)Field("workflows");var before=model.Copy();
         string path=Path.Combine(dir,"roundtrip.xml");
         var legacy=new AppSettings{IncludeComfy=true,IncludeTavern=false,IncludeTailscale=false};
