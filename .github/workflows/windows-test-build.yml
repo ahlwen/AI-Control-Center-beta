@@ -54,6 +54,11 @@ jobs:
           '<AppSettings><OllamaKeepAlive>7m</OllamaKeepAlive></AppSettings>' | Set-Content -Encoding UTF8 $legacy
           .\tests\Verify-Migration.ps1 -SourceSettings $legacy
 
+      - name: Verify native UI, title, tabs and tray behavior
+        run: |
+          $captures = New-Item -ItemType Directory "$env:RUNNER_TEMP\ui-checks"
+          .\tests\Verify-UI.ps1 -Project $PWD.Path -Destination $captures.FullName
+
       - name: Run theme fixtures
         run: .\tests\Run-Themes.ps1 -Screenshots "$env:RUNNER_TEMP\theme-checks"
 
@@ -77,9 +82,13 @@ jobs:
 
       - name: Stage and verify the tested application
         run: |
-          $zip = Join-Path $env:RUNNER_TEMP 'windows-test.zip'
+          $exe = Get-Item .\publish\AIControlCenter.exe
+          if ($exe.VersionInfo.FileVersion -ne '1.12.0.0' -or $exe.VersionInfo.ProductVersion -ne '1.12.0') {
+            throw "Unexpected release metadata: $($exe.VersionInfo)"
+          }
+          .\Prepare-Release.ps1 -Tag v1.12.0 -Destination artifacts -UseExistingBuild
+          $zip = Join-Path $PWD 'artifacts\AI-Control-Center-v1.12.0-Windows-x64.zip'
           $stage = Join-Path $env:RUNNER_TEMP 'windows-test'
-          .\Package-Public.ps1 -Destination $zip
           Expand-Archive -LiteralPath $zip -DestinationPath $stage
           $expected = 'AIControlCenter.exe','AIControlCenter.exe.config','README.txt','CHANGELOG.txt','LICENSE'
           $actual = Get-ChildItem -LiteralPath $stage -Force
@@ -92,6 +101,22 @@ jobs:
               throw "Packaged $name differs from the tested build."
             }
           }
+
+      - name: Fetch the published v1.11.1 upgrade baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v1.11.1 --pattern AI-Control-Center-v1.11.1-Windows-x64.zip --dir prior
+
+      - name: Verify candidate ZIP, upgrade from v1.11.1 and rollback
+        run: .\tests\Run-CIUpdates.ps1 -VerifyRelease
+
+      - name: Upload production ZIP and SHA-256 for review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: AI-Control-Center-v1.12.0-release-candidate
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload extract-and-run test build
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

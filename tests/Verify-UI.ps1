@@ -20,6 +20,7 @@ function Snapshot($control,$name){
 }
 function Pump { [Windows.Forms.Application]::DoEvents() }
 try{
+    if($form.Text -ne 'AI Control Center v1.12.0 - Customizable Service Tabs'){throw "Unexpected title: $($form.Text)"}
     $form.Show();Pump
     $until=[DateTime]::Now.AddSeconds(3.5);while([DateTime]::Now -lt $until){Pump;Start-Sleep -Milliseconds 70}
     $tabs=$type.GetField('tabs',$hidden).GetValue($form)
@@ -50,6 +51,7 @@ try{
     $fields=@(Descendants $tabs.SelectedTab | Where-Object {$_ -is [Windows.Forms.TextBox]})
     if(!$fields.Count -or ($fields | Where-Object Width -gt 330)){throw 'Unexpected settings field width'}
     $save=Descendants $tabs.SelectedTab | Where-Object Text -eq 'Save Settings'
+    $tabs.SelectedTab.Controls[0].ScrollControlIntoView($save);Pump
     if(!$save.Visible -or !$tabs.SelectedTab.ClientRectangle.Contains($tabs.SelectedTab.PointToClient($save.PointToScreen([Drawing.Point]::Empty)))){throw 'Save button inaccessible'}
     $form.WindowState='Normal';Pump
     Write-Output 'PASS relocated updater, check action, preference persistence, disabled actions and maximized Settings'

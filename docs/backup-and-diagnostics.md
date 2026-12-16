@@ -2,7 +2,7 @@
 
 Open **Settings > Backup & Diagnostics**. All exports stay on the computer until you choose to share them.
 
-## Service tab preferences (development branch)
+## Service tab preferences
 
 Open **Settings > Manage Tabs**. Select a service and press **Space** to change visibility. Use **Move up** and **Move down** to change the order. Choose a registered application under **Available applications** and select **Add tab**. **Remove tab** returns it to that list and keeps the registration.
 

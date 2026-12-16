@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.12.0 - Customizable Service Tabs
+
+- Choose which service tabs appear and change their order in Settings > Manage Tabs. Apply changes immediately or restore the default layout.
+- Add dedicated tabs for registered applications. Each tab shows the application's current status and available controls, including launch guards for launch-only applications.
+- Use the tab selector when the dashboard runs out of space. Settings, Applications, Updates and Credits remain available.
+- Keep the existing layout on upgrade. Both backup modes preserve tab preferences. Hiding or removing a tab leaves registrations, startup presets and running services unchanged.
+
 ## v1.11.1 - Tailscale Shutdown Fix
 
 - Corrected passive Tailscale status reporting and exit verification. Close anyway is available for an unresolved NoState observation.

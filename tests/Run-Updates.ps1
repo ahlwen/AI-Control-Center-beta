@@ -1,18 +1,31 @@
-param([switch]$UseExistingBuild)
+param([switch]$UseExistingBuild, [switch]$VerifyRelease)
 $ErrorActionPreference='Stop'
 $project=Split-Path $PSScriptRoot
 $temp=New-Item -ItemType Directory (Join-Path $env:TEMP ('ACC-update-tests-'+[guid]::NewGuid().ToString('N')))
 $old=New-Item -ItemType Directory (Join-Path $temp old)
 $fixture=New-Item -ItemType Directory (Join-Path $temp fixture)
-$previewDir=New-Item -ItemType Directory (Join-Path $old 'fixture-profile')
 if (!$UseExistingBuild) { & (Join-Path $project 'Build-Windows.ps1') }
-Copy-Item "$project/publish/AIControlCenter.exe*" $old
-Copy-Item "$project/*.cs","$project/*.config","$project/app.manifest","$project/Build-Windows.ps1" $fixture
-Copy-Item "$project/assets" $fixture -Recurse
-$main=Join-Path $fixture AIControlCenter.cs
-$text=[IO.File]::ReadAllText($main).Replace('1.11.1','1.11.2').Replace('string config=null;', 'string config=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-profile","settings.xml");').Replace('Local\AIControlCenter-v1.1','Local\ACC-fixture-'+[guid]::NewGuid())
-[IO.File]::WriteAllText($main,$text)
-& "$fixture/Build-Windows.ps1"
+if ($VerifyRelease) {
+    $prior=Join-Path $project 'prior/AI-Control-Center-v1.11.1-Windows-x64.zip'
+    if ((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash -ne '7348c4e204da08c750c095e8ae5471fea7e0345d178b2cc5d3b93e056a3e942f') {
+        throw 'Published v1.11.1 archive does not match the pinned GitHub release digest.'
+    }
+    Expand-Archive -LiteralPath $prior -DestinationPath $old.FullName
+    $package=Join-Path $project 'artifacts/AI-Control-Center-v1.12.0-Windows-x64.zip'
+    $newer=Join-Path $project 'publish'
+    $homeDir=Join-Path $temp 'user'
+    $previewDir=New-Item -ItemType Directory -Force (Join-Path $homeDir 'AppData/Local/AIControlCenter')
+} else {
+    $previewDir=New-Item -ItemType Directory (Join-Path $old 'fixture-profile')
+    Copy-Item "$project/publish/AIControlCenter.exe*" $old
+    Copy-Item "$project/*.cs","$project/*.config","$project/app.manifest","$project/Build-Windows.ps1" $fixture
+    Copy-Item "$project/assets" $fixture -Recurse
+    $main=Join-Path $fixture AIControlCenter.cs
+    $text=[IO.File]::ReadAllText($main).Replace('1.12.0','1.12.1').Replace('string config=null;', 'string config=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-profile","settings.xml");').Replace('Local\AIControlCenter-v1.1','Local\ACC-fixture-'+[guid]::NewGuid())
+    [IO.File]::WriteAllText($main,$text)
+    & "$fixture/Build-Windows.ps1"
+    $newer=Join-Path $fixture publish
+}
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 & $compiler /nologo /platform:x64 "/out:$temp/ollama.exe" (Join-Path $project "tests\Fixture.cs")
 if($LASTEXITCODE){throw 'Service fixture build failed'}
@@ -35,7 +48,20 @@ try{
     Copy-Item "$old/AIControlCenter.exe" $temp
     & $compiler /nologo /platform:x64 "/reference:$temp/AIControlCenter.exe" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Net.Http.dll /reference:System.Runtime.Serialization.dll "/out:$temp/Integration.exe" (Join-Path $project "tests\UpdateChecks.cs")
     if($LASTEXITCODE){throw 'Update harness build failed'}
-    & "$temp/Integration.exe" $old.FullName (Join-Path $fixture publish)
+    if ($VerifyRelease) {
+        # Point only the disposable test processes at a synthetic Windows profile.
+        $previous=@($env:USERPROFILE,$env:LOCALAPPDATA,$env:APPDATA)
+        try {
+            $env:USERPROFILE=$homeDir
+            $env:LOCALAPPDATA=Join-Path $homeDir 'AppData/Local'
+            $env:APPDATA=Join-Path $homeDir 'AppData/Roaming'
+            & "$temp/Integration.exe" $old.FullName $newer $previewDir.FullName $package
+        } finally {
+            $env:USERPROFILE,$env:LOCALAPPDATA,$env:APPDATA=$previous
+        }
+    } else {
+        & "$temp/Integration.exe" $old.FullName $newer $previewDir.FullName
+    }
     if($LASTEXITCODE){throw 'Update lifecycle checks failed'}
     if($process.HasExited -or @(Get-Content (Join-Path $temp ollama.count)).Count -ne 1){throw 'Service interrupted during update'}
     Write-Output 'PASS configured external Windows service fixture retained its original process through update and probe exit'

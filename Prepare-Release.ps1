@@ -1,9 +1,10 @@
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')][string]$Tag,
-    [Parameter(Mandatory=$true)][string]$Destination
+    [Parameter(Mandatory=$true)][string]$Destination,
+    [switch]$UseExistingBuild
 )
 $ErrorActionPreference='Stop'
-& (Join-Path $PSScriptRoot Build-Windows.ps1)
+if (!$UseExistingBuild) { & (Join-Path $PSScriptRoot Build-Windows.ps1) }
 $exe=Join-Path $PSScriptRoot 'publish/AIControlCenter.exe'
 $id=[Reflection.AssemblyName]::GetAssemblyName($exe)
 if($id.Name -ne 'AIControlCenter' -or $id.Version.Revision -ne 0 -or ('v'+$id.Version.ToString(3)) -cne $Tag){throw 'Release tag does not match the compiled application.'}

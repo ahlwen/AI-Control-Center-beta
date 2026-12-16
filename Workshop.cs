@@ -10,7 +10,7 @@ namespace AIControlCenter
         readonly Label ramLabel=new Label {AutoSize=true};
         readonly ArcanePanel hero=new ArcanePanel();
         readonly ToolTip tips=new ToolTip { BackColor=ArcaneTheme.Panel,ForeColor=ArcaneTheme.Text,OwnerDraw=true };
-        internal const string ReleaseTitle="AI Control Center v1.11.1 - Tailscale Shutdown Fix";
+        internal const string ReleaseTitle="AI Control Center v1.12.0 - Customizable Service Tabs";
 
         void BuildWorkshopHeader(TableLayoutPanel root)
         {

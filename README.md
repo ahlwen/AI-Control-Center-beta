@@ -1,4 +1,8 @@
-# AI Control Center v1.11.1 - Tailscale Shutdown Fix
+# AI Control Center v1.12.0 - Customizable Service Tabs
+
+Open Settings > Manage Tabs to show, hide or reorder service tabs. Register custom applications on the Applications page, then choose Add tab in Manage Tabs. Apply saves the layout immediately. Restore Default Layout brings back the four built-in service tabs.
+
+Upgrading keeps your existing layout and startup preferences. Removing a tab keeps its application registered. Before returning to an older version, back up your profile. Saving workflows in v1.11.1 can discard the new tab layout.
 
 When Tailscale reports an unknown backend state (NoState) during exit, Close anyway leaves the VPN as it is for this exit. Stay open is the default.
 
