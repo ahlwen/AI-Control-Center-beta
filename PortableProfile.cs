@@ -117,9 +117,20 @@ namespace AIControlCenter {
                     f.Position=0;
                     using(var zip=new ZipArchive(f,ZipArchiveMode.Read)){
                         long total=0;byte[] buffer=new byte[32768];
+                        var names=new HashSet<string>(StringComparer.Ordinal);
                         foreach(var entry in zip.Entries){
                             string n=entry.FullName;int limit=n=="format.txt"?8192:n=="settings.xml"||n=="workflows.xml"?XmlLimit:Theme(n)?ThemeLimit:0;
-                            if(limit==0 || entry.Length>limit || (total+=entry.Length)>TotalLimit)throw new InvalidDataException("Unexpected backup entry or size.");
+                            if(n.IndexOfAny(new[]{'/',(char)92,':'})>=0 || n==".." || n==".")
+                                throw new InvalidDataException("Unsafe backup path.");
+                            if(limit==0)throw new InvalidDataException("Unsupported backup entry.");
+                            if(!names.Add(n))throw new InvalidDataException("Duplicate backup entry.");
+                            if(entry.Length>limit)throw new InvalidDataException("Backup entry exceeds size limit.");
+                            if((total+=entry.Length)>TotalLimit)throw new InvalidDataException("Expanded backup exceeds size limit.");
+                        }
+                        foreach(string required in new[]{"format.txt","settings.xml","workflows.xml"})
+                            if(!names.Contains(required))throw new InvalidDataException("Missing required backup entry: "+required);
+                        foreach(var entry in zip.Entries){
+                            string n=entry.FullName;
                             string target=Path.Combine(p.Folder,n);
                             using(var input=entry.Open())using(var output=new FileStream(target,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                                 int got;while((got=input.Read(buffer,0,buffer.Length))>0){

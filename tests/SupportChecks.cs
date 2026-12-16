@@ -29,9 +29,55 @@ class SupportChecks {
     static List<string> Contents(string path){
         using(var zip=new ZipArchive(File.OpenRead(path)))return zip.Entries.Select(e=>{using(var r=new StreamReader(e.Open()))return r.ReadToEnd();}).ToList();
     }
-    static void Archive(string path,string name,byte[] bytes){
+    static void ExpectInvalid(string path,string reason){
+        try{using(PortableProfile.Read(path)){}}
+        catch(InvalidDataException ex){Check(ex.Message==reason,reason+" Got: "+ex.Message);return;}
+        throw new Exception("Accepted invalid archive: "+reason);
+    }
+    static void Entry(ZipArchive zip,string name,byte[] bytes){
+        using(var output=zip.CreateEntry(name).Open())output.Write(bytes,0,bytes.Length);
+    }
+    static void Mutate(string original,string path,Action<ZipArchive> change){
+        File.Copy(original,path,true);
+        using(var zip=new ZipArchive(File.Open(path,FileMode.Open),ZipArchiveMode.Update))change(zip);
+    }
+    static void ReplaceXml(ZipArchive zip,string name,byte[] bytes){
+        var manifest=zip.GetEntry("format.txt");string[] lines;
+        using(var reader=new StreamReader(manifest.Open()))lines=reader.ReadToEnd().Split('\n');
+        int index=Array.FindIndex(lines,x=>x.StartsWith(name+" ",StringComparison.Ordinal));
+        using(var sha=System.Security.Cryptography.SHA256.Create())lines[index]=name+" "+Convert.ToBase64String(sha.ComputeHash(bytes));
+        manifest.Delete();Entry(zip,"format.txt",Encoding.ASCII.GetBytes(String.Join("\n",lines)));
+        zip.GetEntry(name).Delete();Entry(zip,name,bytes);
+    }
+    // Pad before the central directory, preserving entry bytes, offsets and CRCs.
+    // This gives deterministic sizes even when the host ignores NoCompression.
+    static void PadZip(string source,string target,int size){
+        byte[] bytes=File.ReadAllBytes(source);
+        int offset=BitConverter.ToInt32(bytes,bytes.Length-6);
+        int destination=size-(bytes.Length-offset);
+        BitConverter.GetBytes(destination).CopyTo(bytes,bytes.Length-6);
+        using(var file=File.Create(target)){
+            file.Write(bytes,0,offset);file.Position=destination;
+            file.Write(bytes,offset,bytes.Length-offset);
+        }
+    }
+    static void LargeArchive(string full,string path,string themed){
+        string temp=path+".acctheme";
+        PadZip(themed,temp,12*1024*1024);
+        ThemeFiles.Read(temp);
+        string hash=ProfileFiles.Revision(temp);byte[] data=File.ReadAllBytes(temp);
+        using(var original=new ZipArchive(File.OpenRead(full),ZipArchiveMode.Read))
         using(var zip=new ZipArchive(File.Create(path),ZipArchiveMode.Create)){
-            foreach(string n in new[]{"format.txt","settings.xml","workflows.xml",name})using(var w=zip.CreateEntry(n).Open())w.Write(bytes,0,bytes.Length);
+            string[] lines;
+            using(var reader=new StreamReader(original.GetEntry("format.txt").Open()))lines=reader.ReadToEnd().Split('\n');
+            var themes=lines.Skip(4).ToList();
+            foreach(var entry in original.Entries)if(entry.FullName!="format.txt")
+                using(var input=entry.Open())using(var output=zip.CreateEntry(entry.FullName).Open())input.CopyTo(output);
+            for(int i=0;i<6;i++){
+                string name=Guid.NewGuid().ToString("N")+".acctheme";
+                Entry(zip,name,data);themes.Add(name+" "+hash);
+            }
+            Entry(zip,"format.txt",Encoding.ASCII.GetBytes(String.Join("\n",lines.Take(4).Concat(themes.OrderBy(x=>x,StringComparer.Ordinal)))));
         }
     }
     static void Backups(string root,string art){
@@ -72,26 +118,41 @@ class SupportChecks {
         Check(AppSettings.ReadFile(dest).SelectedTheme==id && Workflows.ReadFile(PathIn(b,"workflows.xml")).Active.Dependencies.Count==1,"complete restore preserves dependencies and theme identity");
         Check(!File.Exists(PathIn(a,"invoked"))&&!File.Exists(PathIn(b,"invoked")),"import, review gate and recovery never invoke configured CLI");
         string invalid=PathIn(root,"invalid.zip");
-        foreach(string n in new[]{"../outside","C:/outside","payload.exe","settings.xml","Themes/a.png"}){
-            Archive(invalid,n,new byte[8]);Reject(()=>{using(PortableProfile.Read(invalid)){};},"reject archive entry "+n);
+        foreach(string name in new[]{"../outside","C:/outside","Themes/a.png",@"..\outside","payload.exe","settings.xml"}){
+            Mutate(full,invalid,z=>Entry(z,name,new byte[8]));
+            ExpectInvalid(invalid,name=="settings.xml"?"Duplicate backup entry.":name=="payload.exe"?"Unsupported backup entry.":"Unsafe backup path.");
         }
-        Archive(invalid,"large.dat",new byte[262145]);Reject(()=>{using(PortableProfile.Read(invalid)){};},"reject oversized XML");
-        File.Copy(full,invalid,true);using(var zip=new ZipArchive(File.Open(invalid,FileMode.Open),ZipArchiveMode.Update)){
-            zip.GetEntry("workflows.xml").Delete();using(var w=new StreamWriter(zip.CreateEntry("workflows.xml").Open()))w.Write("<Workflows />");
+        foreach(string name in new[]{"settings.xml","workflows.xml","format.txt"}){
+            Mutate(full,invalid,z=>z.GetEntry(name).Delete());
+            ExpectInvalid(invalid,"Missing required backup entry: "+name);
         }
-        Reject(()=>{using(PortableProfile.Read(invalid)){};},"reject changed content with stale integrity record");
-        File.Copy(full,invalid,true);
-        using(var zip=new ZipArchive(File.Open(invalid,FileMode.Open),ZipArchiveMode.Update)){
-            string xml="<!DOCTYPE AppSettings><AppSettings/>";var bytes=Encoding.UTF8.GetBytes(xml);
-            var oldEntry=zip.GetEntry("settings.xml");oldEntry.Delete();using(var target=zip.CreateEntry("settings.xml").Open())target.Write(bytes,0,bytes.Length);
-            var manifest=zip.GetEntry("format.txt");string[] lines;
-            using(var r=new StreamReader(manifest.Open()))lines=r.ReadToEnd().Split('\n');manifest.Delete();
-            using(var sha=System.Security.Cryptography.SHA256.Create())lines[2]="settings.xml "+Convert.ToBase64String(sha.ComputeHash(bytes));
-            using(var w=new StreamWriter(zip.CreateEntry("format.txt").Open()))w.Write(String.Join("\n",lines));
+        foreach(string name in new[]{"settings.xml","workflows.xml"}){
+            foreach(int length in new[]{262143,262144,262145}){
+                Mutate(full,invalid,z=>{
+                    byte[] bytes;
+                    using(var input=z.GetEntry(name).Open())using(var output=new MemoryStream()){input.CopyTo(output);bytes=output.ToArray();}
+                    int size=bytes.Length;Array.Resize(ref bytes,length);
+                    for(int i=size;i<length;i++)bytes[i]=32;
+                    ReplaceXml(z,name,bytes);
+                });
+                if(length>262144)ExpectInvalid(invalid,"Backup entry exceeds size limit.");
+                else using(PortableProfile.Read(invalid)){Check(true,"accepted "+name+" length "+length);}
+            }
         }
-        Reject(()=>{using(PortableProfile.Read(invalid)){};},"production loader rejects a DTD even with matching content digest");
+        Mutate(full,invalid,z=>{z.GetEntry("format.txt").Delete();Entry(z,"format.txt",Encoding.ASCII.GetBytes("malformed"));});
+        ExpectInvalid(invalid,"Unsupported backup format.");
+        Mutate(full,invalid,z=>{z.GetEntry("workflows.xml").Delete();Entry(z,"workflows.xml",Encoding.UTF8.GetBytes("<Workflows />"));});
+        ExpectInvalid(invalid,"Backup component checksum mismatch.");
+        Mutate(full,invalid,z=>ReplaceXml(z,"settings.xml",Encoding.UTF8.GetBytes("<!DOCTYPE AppSettings><AppSettings/>")));
+        try{using(PortableProfile.Read(invalid)){}throw new Exception("DTD accepted");}
+        catch(InvalidDataException ex){Check(ex.GetBaseException() is System.Xml.XmlException &&
+            ex.GetBaseException().Message.Contains("DTD"),"DTD rejected by XML reader");}
         using(var f=File.OpenRead(full)){File.WriteAllBytes(invalid,new byte[(int)(f.Length/3)]);}
-        Reject(()=>{using(PortableProfile.Read(invalid)){};},"reject truncated backup");
+        ExpectInvalid(invalid,"Invalid ZIP trailer.");
+        LargeArchive(full,invalid,themed);
+        ExpectInvalid(invalid,"Expanded backup exceeds size limit.");
+        PadZip(full,invalid,64*1024*1024+1);
+        ExpectInvalid(invalid,"Invalid backup size.");
     }
     static void MigrationCases(string root){
         string dir=Directory.CreateDirectory(PathIn(root,"legacy")).FullName;
