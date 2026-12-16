@@ -515,18 +515,52 @@ namespace AIControlCenter
             s.Intent=null;SetState(s,State.Error,error); Log(s,error); return false;
         }
 
-        async Task StopAllManaged()
+        internal virtual bool ConfirmDisconnectAfterFailure(string failures)
         {
-            await StopGroup();
-            if(settings.ManageVpn && LocateVpn()!=null) await ChangeVpn(false);
+            return MessageBox.Show(this,failures+Environment.NewLine+Environment.NewLine+
+                "Disconnect Tailscale anyway? You may lose remote access.",Text,
+                MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+        }
+        internal virtual void ReportStopFailure(string message)
+        {
+            MessageBox.Show(this,message,Text,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
+        internal virtual Task<bool> DisconnectAfterStop(){return ChangeVpn(false);}
+        internal async Task StopAllManaged()
+        {
+            string failures=await StopGroup();
+            if(!settings.ManageVpn || LocateVpn()==null){
+                if(settings.ManageVpn)failures+=(failures==""?"":Environment.NewLine)+"Tailscale CLI unavailable. No disconnect requested.";
+                if(failures!="")ReportStopFailure(failures);
+                return;
+            }
+            if(failures!="" && !ConfirmDisconnectAfterFailure(failures))return;
+            if(!await DisconnectAfterStop())
+                ReportStopFailure("Tailscale disconnect could not be confirmed. "+vpnDetail.Text);
         }
 
-        async Task<bool> StopGroup()
+        internal virtual async Task<string> StopMember(string id)
         {
-            bool ok=true;foreach(var app in workflows.Applications)if(!await CloseCustom(app))ok=false;
-            foreach(string key in new[]{"tavern","comfy","ollama"})
-                if(!await StopService(services[key])) ok=false;
-            return ok;
+            Service service;
+            if(services.TryGetValue(id,out service)){
+                if(await StopService(service))return null;
+                return service.Detail.Text;
+            }
+            var app=workflows.Applications.First(a=>a.Id==id);
+            if(await CloseCustom(app))return null;
+            return Runtime(app).Status;
+        }
+        async Task<string> StopGroup()
+        {
+            var failures=new System.Collections.Generic.List<string>();
+            foreach(string id in workflows.Applications.Select(a=>a.Id).Concat(new[]{"tavern","comfy","ollama"})){
+                string reason;
+                try{reason=await StopMember(id);}
+                catch(Exception ex){reason=ex.Message;}
+                if(reason!=null)failures.Add(MemberName(id)+" — "+reason);
+            }
+            return failures.Count==0?"":"Shutdown was incomplete for the following services:"+Environment.NewLine+
+                String.Join(Environment.NewLine,failures);
         }
 
         async void OnClosing(object sender,FormClosingEventArgs e)
@@ -545,10 +579,11 @@ namespace AIControlCenter
             try
             {
                 await poll;
-                if(settings.StopOnExit && !await StopGroup())
+                string failures=settings.StopOnExit?await StopGroup():"";
+                if(failures!="")
                 {
                     Show(); WindowState=FormWindowState.Normal;
-                    MessageBox.Show(this,"Shutdown was incomplete. Check the service tabs.",Text);
+                    ReportStopFailure(failures);
                     return;
                 }
                 string vpnWarning=await VpnExitDecision();

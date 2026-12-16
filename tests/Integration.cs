@@ -10,6 +10,21 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using AIControlCenter;
 
+class StopFixture:MainForm
+{
+    internal string[] Failures=new string[0];
+    internal string Prompt="",Report="";
+    internal int Calls,Disconnects;
+    internal bool Approve,Success=true;
+    internal StopFixture(string path):base(path){LocateVpn=()=>"fixture";}
+    internal override Task<string> StopMember(string id){
+        Calls++;return Task.FromResult(Failures.Contains(id)?"refused":null);
+    }
+    internal override Task<bool> DisconnectAfterStop(){Disconnects++;return Task.FromResult(Success);}
+    internal override bool ConfirmDisconnectAfterFailure(string failures){Prompt=failures;return Approve;}
+    internal override void ReportStopFailure(string message){Report=message;}
+}
+
 class HarnessForm:MainForm
 {
     readonly string folder;
@@ -209,6 +224,33 @@ partial class Integration
         }
     }
 
+    static async Task StopDecisions(){
+        string folder=Directory.CreateDirectory(Path.Combine(dir,"stop-decisions")).FullName;
+        string path=Path.Combine(folder,"settings.xml");
+        var cfg=new AppSettings{ManageVpn=true};
+        var plan=Workflows.Default(cfg);
+        var app=new RegisteredApp{Name="Hidden editor",Target=Application.ExecutablePath};
+        foreach(var tab in plan.ServiceTabs)tab.Visible=false;
+        ProfileFiles.Setup(path,Path.Combine(folder,"workflows.xml"),cfg,plan);
+        using(var window=new StopFixture(path)){
+            ((Workflows)typeof(MainForm).GetField("workflows",Hidden).GetValue(window)).Applications.Add(app);
+            await window.StopAllManaged();
+            Check(window.Calls==4 && window.Disconnects==1 && window.Prompt=="","successful Stop All disconnects once");
+            window.Failures=new[]{"comfy"};
+            await window.StopAllManaged();
+            Check(window.Prompt.Contains("ComfyUI") && window.Prompt.Contains("refused") && window.Disconnects==1,"hidden service refusal keeps VPN connected");
+            window.Failures=new[]{app.Id,"ollama"};window.Approve=true;
+            await window.StopAllManaged();
+            Check(window.Prompt.Contains("Hidden editor") && window.Prompt.Contains("Ollama") && window.Disconnects==2 && window.Calls==12,"all failures shown before explicit disconnect");
+            window.Failures=new string[0];window.Success=false;
+            await window.StopAllManaged();
+            Check(window.Report.Contains("could not be confirmed"),"VPN command failure reported");
+            window.LocateVpn=()=>null;window.Failures=new[]{"tavern"};
+            await window.StopAllManaged();
+            Check(window.Report.Contains("SillyTavern") && window.Report.Contains("unavailable") && window.Disconnects==3,"missing CLI preserves failure report");
+        }
+    }
+
     static void SettingsIsolation(){
         string folder=Directory.CreateDirectory(Path.Combine(dir,"settings-isolation")).FullName;
         string path=Path.Combine(folder,"settings.xml");
@@ -235,6 +277,7 @@ partial class Integration
     static async Task Suite()
     {
         SettingsIsolation();
+        await StopDecisions();
         Check(Object.ReferenceEquals(form.Icon, Branding.ApplicationIcon) &&
               Object.ReferenceEquals(((NotifyIcon)Field("tray")).Icon, form.Icon),
               "main window and notification area use the embedded application icon");
