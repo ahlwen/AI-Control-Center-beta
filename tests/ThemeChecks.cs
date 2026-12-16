@@ -80,6 +80,7 @@ internal class ThemeChecks {
             Check(temporary && reset && ArcaneTheme.Current.Name==custom.Name,"editor Apply, Reset and Cancel restore original appearance");
             Check(ArcaneTheme.Cyan==ColorTranslator.FromHtml("#17CFAE") && ((TableLayoutPanel)Member(form,"themeRoot")).BackgroundImage!=null,"custom color and main artwork applied");
             var surface=(TableLayoutPanel)Member(form,"themeRoot");
+            form.WindowState=FormWindowState.Normal;form.Width=form.MinimumSize.Width+90;Pump();Pump();
             var previousImage=surface.BackgroundImage;
             int initialWidth=form.Width;
             form.Width-=15;form.Width-=15;form.Width=initialWidth;
