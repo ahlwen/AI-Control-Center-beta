@@ -19,7 +19,7 @@ The test runner rebuilds the app, compiles fixture executables and runs Integrat
 
 - AIControlCenter.cs contains the WinForms entry point, AppSettings and part of MainForm. Trace BuildServices, BuildUI and AddServiceTab before changing page construction. MainForm is partial across files. Dashboard.cs connects the dashboard switches to the active preset.
 - Ollama, ComfyUI and SillyTavern use Service objects with direct references to status, action and log controls. Preserve these bindings when moving pages. Tailscale.cs builds a separate VPN page and handles VPN state.
-- Lifecycle.cs uses TabPages[4] for Settings and SelectedIndex = 3 for VPN navigation. Replace those assumptions with page references before changing tab order. ArcaneTabControl in ArcaneTheme.cs uses fixed 118 × 36 items. Check overflow, keyboard navigation and long labels.
+- Use settingsPage and vpnPage for dashboard navigation and service keys for Setup validation. Keep selection independent of tab position. ArcaneTabControl defaults to 118 × 36 items and BuildUI sets 103 × 36 on the dashboard. Check overflow, keyboard navigation and long labels.
 - Route actions through the existing Run and lifecycle paths. Preserve cancellation, busy and exit guards, readiness checks and process identity checks in Lifecycle.cs and Identity.cs. A listening port alone does not establish ownership. Preserve the Tailscale NoState exit prompt and its Stay open default.
 
 ## Registrations and profiles

@@ -37,6 +37,7 @@ namespace AIControlCenter
             Style(cancelScan,"Cancel scan");cancelScan.Enabled=false;cancelScan.Click+=delegate{if(cancel!=null)cancel.Cancel();};tools.Controls.Add(cancelScan);
             layout.Controls.Add(tools,0,1);layout.Controls.Add(pages,0,2);layout.Controls.Add(feedback,0,3);
             for(int i=0;i<keys.Length;i++)BuildPage(keys[i],names[i],fresh);
+            pages.SelectTab("tavern");
             var footer=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};
             Style(save,fresh?"Finish setup":"Save configuration");save.Click+=delegate{if(Collect())DialogResult=DialogResult.OK;};
             footer.Controls.Add(save);var back=ButtonOf("Cancel");back.Click+=delegate{if(cancel!=null)cancel.Cancel();else DialogResult=DialogResult.Cancel;};footer.Controls.Add(back);
@@ -48,7 +49,7 @@ namespace AIControlCenter
         static Button ButtonOf(string text){var b=new ArcaneButton();Style(b,text);return b;}
         static void Style(Button b,string text){b.Text=text;b.AutoSize=true;b.Height=31;b.FlatStyle=FlatStyle.Flat;b.ForeColor=Color.White;((ArcaneButton)b).SetRole(ButtonRole.Secondary);}
         void BuildPage(string key,string name,bool fresh){
-            var page=new TabPage(name){BackColor=BackColor,ForeColor=ForeColor,AutoScroll=true};pages.TabPages.Add(page);
+            var page=new TabPage(name){BackColor=BackColor,ForeColor=ForeColor,AutoScroll=true};page.Name=key;pages.TabPages.Add(page);
             var grid=new TableLayoutPanel{Dock=DockStyle.Top,AutoSize=true,ColumnCount=3,Padding=new Padding(12)};
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,158));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,85));page.Controls.Add(grid);
             var f=fields[key]=new Dictionary<string,Control>();
@@ -93,7 +94,8 @@ namespace AIControlCenter
             }
             return true;
         }
-        bool Invalid(string k,string msg){pages.SelectedIndex=Array.IndexOf(keys,k);feedback.Text=msg;MessageBox.Show(this,msg,Text);return false;}
+        internal void SelectServicePage(string key){pages.SelectTab(key);}
+        bool Invalid(string k,string msg){SelectServicePage(k);feedback.Text=msg;MessageBox.Show(this,msg,Text);return false;}
         internal void ApplyCandidate(Installation c){
             var f=fields[c.Key];f["root"].Text=c.Root;f["exe"].Text=c.Program;f["work"].Text=c.Root;
             if(c.Key=="tailscale")f["tray"].Text=c.Desktop??"";

@@ -95,13 +95,60 @@ partial class Integration
         }
         throw new Exception(key+" expected "+state+" got "+State(key));
     }
+    static void CheckNavigation(MainForm window,Setup setup)
+    {
+        var tabs=(TabControl)typeof(MainForm).GetField("tabs",Hidden).GetValue(window);
+        var pages=(TabControl)typeof(Setup).GetField("pages",Hidden).GetValue(setup);
+        var original=tabs.TabPages.Cast<TabPage>().ToArray();
+        var selected=tabs.SelectedTab;
+        var vpn=original.Single(p=>p.Text=="Tailscale");
+        var settings=original.Single(p=>p.Text=="Settings");
+        var toggle=settings.Controls.Find("ShowArtwork",true).Single();
+        Check(selected.Text=="Ollama" && pages.SelectedTab.Text=="SillyTavern","default dashboard and setup pages");
+        foreach(var page in original){
+            tabs.SelectedTab=page;
+            Check(tabs.SelectedTab==page,"select "+page.Text);
+        }
+        var busy=typeof(MainForm).GetField("busy",Hidden);
+        var refresh=typeof(MainForm).GetMethod("ControlsForState",Hidden);
+        try {
+            tabs.TabPages.Remove(settings);
+            tabs.TabPages.Remove(vpn);
+            tabs.TabPages.Add(settings);
+            tabs.TabPages.Add(vpn);
+            tabs.SelectedTab=selected;
+            typeof(MainForm).GetMethod("ShowVpnTab",Hidden).Invoke(window,null);
+            Check(tabs.SelectedTab==vpn,"VPN navigation follows moved page");
+            busy.SetValue(window,true);
+            refresh.Invoke(window,null);
+            Check(!toggle.Enabled,"busy state disables moved Settings");
+            busy.SetValue(window,false);
+            typeof(MainForm).GetMethod("BindWorkflows",Hidden).Invoke(window,null);
+            Check(toggle.Enabled,"workflow binding restores moved Settings");
+            var target=pages.TabPages["comfy"];
+            pages.TabPages.Remove(target);
+            pages.TabPages.Add(target);
+            setup.SelectServicePage("comfy");
+            Check(pages.SelectedTab==target && target.Text=="ComfyUI","setup validation follows service key");
+        } finally {
+            busy.SetValue(window,false);
+            tabs.TabPages.Clear();
+            tabs.TabPages.AddRange(original);
+            tabs.SelectedTab=selected;
+            refresh.Invoke(window,null);
+        }
+    }
+
     static async Task Suite()
     {
         Check(Object.ReferenceEquals(form.Icon, Branding.ApplicationIcon) &&
               Object.ReferenceEquals(((NotifyIcon)Field("tray")).Icon, form.Icon),
               "main window and notification area use the embedded application icon");
         using(var setup = new Setup((AppSettings)Field("settings"), false))
+        {
+            CheckNavigation(form,setup);
             Check(Object.ReferenceEquals(setup.Icon, form.Icon), "setup uses the application icon");
+        }
         var appearance=(AppSettings)Field("settings");
         Check(appearance.ShowArtwork && appearance.ArtworkIntensity==35,"legacy settings receive workshop defaults");
         var artworkToggle=(CheckBox)form.Controls.Find("ShowArtwork",true)[0];

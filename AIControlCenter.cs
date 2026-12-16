@@ -93,6 +93,7 @@ namespace AIControlCenter
         AppSettings settings;
         readonly Dictionary<string, Service> services = new Dictionary<string, Service>();
         
+        TabPage settingsPage, vpnPage;
         readonly TabControl tabs = new ArcaneTabControl();
         readonly Label gpuLabel = new Label();
         readonly ProgressBar vramBar = new ArcaneProgressBar();
@@ -161,7 +162,8 @@ namespace AIControlCenter
             Button openT=MakeButton("Open SillyTavern",ButtonRole.Secondary,154); openT.Click+=delegate { OpenFrontend(services["tavern"]); }; shortcuts.Controls.Add(openT);
             Button openC=MakeButton("Open ComfyUI",ButtonRole.Secondary,135); openC.Click+=delegate { OpenFrontend(services["comfy"]); }; shortcuts.Controls.Add(openC);
             tabs.ItemSize=new Size(103,36); tabs.Dock=DockStyle.Fill; tabs.Appearance=TabAppearance.Normal; AddDashboard(root,actions); root.Controls.Add(tabs,0,3);
-            AddServiceTab(services["ollama"]); AddServiceTab(services["comfy"]); AddServiceTab(services["tavern"]); AddVpnTab(); AddSettingsTab(); AddApplicationsTab(); AddUpdatesTab(); AddCreditsTab();
+            var initialPage=AddServiceTab(services["ollama"]); AddServiceTab(services["comfy"]); AddServiceTab(services["tavern"]); AddVpnTab(); AddSettingsTab(); AddApplicationsTab(); AddUpdatesTab(); AddCreditsTab();
+            tabs.SelectedTab=initialPage;
             tray.Icon=Branding.ApplicationIcon; tray.Text="AI Control Center - Arcane Workshop"; tray.Visible=true; var menu=ArcaneTheme.CreateMenu(); menu.Items.Add("Show",null,delegate { Show(); WindowState=FormWindowState.Normal; Activate(); }); menu.Items.Add("Exit",null,delegate { explicitExit=true; Close(); }); tray.ContextMenuStrip=menu; tray.DoubleClick+=delegate { Show(); WindowState=FormWindowState.Normal; Activate(); };
         }
         Button MakeButton(string text,ButtonRole role,int width)
@@ -170,7 +172,7 @@ namespace AIControlCenter
                 Margin=new Padding(0,0,10,0),Cursor=Cursors.Hand};
             button.SetRole(role);return button;
         }
-        void AddServiceTab(Service s)
+        TabPage AddServiceTab(Service s)
         {
             var page=new TabPage(s.Name) { BackColor=Color.FromArgb(25,29,36), ForeColor=ForeColor }; tabs.TabPages.Add(page);
             var panel=new TableLayoutPanel { Dock=DockStyle.Fill, Padding=new Padding(16), ColumnCount=1, RowCount=4 }; panel.RowStyles.Add(new RowStyle(SizeType.Absolute,66)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute,42)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute,34)); panel.RowStyles.Add(new RowStyle(SizeType.Percent,100)); page.Controls.Add(panel);
@@ -182,6 +184,7 @@ namespace AIControlCenter
             s.Detail=new Label { Text="127.0.0.1:"+s.Port, AutoSize=true, ForeColor=Color.Silver, Dock=DockStyle.Fill }; panel.Controls.Add(s.Detail,0,1);
             var logTitle=ArcaneTheme.Heading("Service log"); panel.Controls.Add(logTitle,0,2);
             s.Log=new ArcaneLogView { Dock=DockStyle.Fill, Multiline=true, ReadOnly=true, ScrollBars=ScrollBars.Vertical, BackColor=Color.FromArgb(14,17,22), ForeColor=Color.FromArgb(210,218,228), BorderStyle=BorderStyle.FixedSingle, Font=new Font("Consolas",9F) }; panel.Controls.Add(s.Log,0,3);
+            return page;
         }
         TableLayoutPanel AddPageGrid(TabPage page)
         {
@@ -213,7 +216,7 @@ namespace AIControlCenter
         }
         void AddSettingsTab()
         {
-            var page=new TabPage("Settings");tabs.TabPages.Add(page);
+            var page=settingsPage=new TabPage("Settings");tabs.TabPages.Add(page);
             var grid=AddPageGrid(page);
             Section(grid,"Service Configuration");
             var scan=MakeButton("Scan for Installations",ButtonRole.Success,185);

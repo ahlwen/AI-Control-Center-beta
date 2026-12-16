@@ -52,7 +52,7 @@ namespace AIControlCenter
                 appList.Items.Clear();appList.Items.AddRange(workflows.Applications.ToArray());
                 if(appList.Items.Count>0)appList.SelectedItem=workflows.Applications.FirstOrDefault(a=>a.Id==selected)??workflows.Applications[0];
             }finally{binding=false;restoringSwitch=false;}
-            if(allStop!=null && tabs.TabCount>=5)ControlsForState();
+            if(allStop!=null && settingsPage!=null)ControlsForState();
         }
         void AddPresetControls(FlowLayoutPanel bar){
             presetPicker.Margin=new Padding(0,6,8,0);bar.Controls.Add(presetPicker);bar.Controls.SetChildIndex(presetPicker,0);
