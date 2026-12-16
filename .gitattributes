@@ -1,0 +1,2 @@
+# The installed updater compares the runtime configuration byte for byte.
+/AIControlCenter.exe.config text eol=lf

@@ -39,6 +39,9 @@ jobs:
           & $msbuild .\AIControlCenter.csproj /restore /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:Optimize=true /verbosity:minimal
           if ($LASTEXITCODE) { throw "Release build failed ($LASTEXITCODE)." }
           Get-Item .\publish\AIControlCenter.exe, .\publish\AIControlCenter.exe.config
+          if ((Get-FileHash .\publish\AIControlCenter.exe.config).Hash -ne (Get-FileHash .\AIControlCenter.exe.config).Hash) {
+            throw 'MSBuild changed the runtime configuration required by the installed updater.'
+          }
 
       - name: Run dashboard, service, custom tab and security fixtures
         timeout-minutes: 10
