@@ -1,4 +1,4 @@
-AI Control Center v1.12.0 - Customizable Service Tabs
+AI Control Center v1.12.1 - Stabilization (Unreleased)
 
 Open Settings > Manage Tabs to show, hide or reorder service tabs. Register custom applications on the Applications page, then choose Add tab in Manage Tabs. Apply saves the layout immediately. Restore Default Layout brings back the four built-in service tabs.
 

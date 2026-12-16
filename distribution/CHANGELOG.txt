@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.12.1 - Unreleased test candidate
+
+- Apply Settings edits only after a successful save.
+- Allow launch-only registrations to be changed after exit and guard reset.
+- Report incomplete shutdowns and ask before disconnecting Tailscale after a failed stop.
+
 ## v1.12.0 - Customizable Service Tabs
 
 - Choose which service tabs appear and change their order in Settings > Manage Tabs. Apply changes immediately or restore the default layout.

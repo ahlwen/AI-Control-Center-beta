@@ -106,7 +106,7 @@ class UpdateChecks
         Check(Installed==System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(root,"AIControlCenter.exe")).Version,
               "test harness uses the installed updater");
         if(package!=null){
-            Check(Installed==new Version(1,11,1,0) && target==new Version(1,12,0,0),"v1.11.1 updater and v1.12.0 candidate");
+            Check(Installed==new Version(1,12,0,0) && target==new Version(1,12,1,0),"v1.12.0 updater and v1.12.1 candidate");
             Check(Path.GetFileName(package)==name && Path.GetFullPath(profile)==Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AIControlCenter"),
                 "release asset name and isolated profile");
@@ -169,7 +169,7 @@ class UpdateChecks
         try{File.WriteAllText(config,"<invalid");Reject(()=>install.Apply(release,candidate,()=>install.Boot(true)),"actual replacement startup failure rolls back");}
         finally{File.WriteAllBytes(config,fixtureSettings);}
         Check(old==ReleaseFeed.FileHash(install.Target),"previous executable restored byte for byte");
-        if(package!=null)Check(install.Boot(true),"restored v1.11.1 acknowledges startup with the original profile");
+        if(package!=null)Check(install.Boot(true),"restored v1.12.0 acknowledges startup with the original profile");
         install.Unpack(install.Package,release,candidate);
         File.WriteAllText(install.Journal,old+"\n"+ReleaseFeed.FileHash(candidate)+"\n");
         File.Replace(candidate,install.Target,install.Backup);install.Recover();
