@@ -160,6 +160,26 @@ class ReliabilityChecks
         var cfg=new AppSettings{ManageOllama=false,ManageTavern=false,ManageComfy=false,ManageVpn=false};
         ProfileFiles.Setup(path,Path.Combine(dir,"workflows.xml"),cfg,Workflows.Default(cfg));
         using(var form=new ProbeForm(path)){
+            var handle=form.Handle;
+            var service=form.Service("ollama");
+            var output=(TextBox)service.GetType().GetField("Log").GetValue(service);
+            var log=typeof(MainForm).GetMethod("Log",Hidden);
+            Action<string> send=line=>log.Invoke(form,new object[]{service,line});
+            Pump(Task.WhenAll(Task.Run(delegate{for(int i=0;i<400;i++)send("stdout-"+i+"!");}),
+                              Task.Run(delegate{for(int i=0;i<400;i++)send("stderr-"+i+"!");})));
+            send("final");
+            var text=output.Text;
+            foreach(string prefix in new[]{"stdout-","stderr-"}){
+                int pos=0;
+                for(int i=0;i<400;i++){
+                    pos=text.IndexOf(prefix+i+"!",pos,StringComparison.Ordinal);
+                    if(pos<0)throw new Exception("Missing or reordered "+prefix+i);
+                }
+                Check(pos<text.LastIndexOf("final",StringComparison.Ordinal),"hidden output preserves "+prefix+" order");
+            }
+            Pump(Task.Run(delegate{for(int i=0;i<100;i++)send(new string('x',4096));}));
+            send("ERROR terminal");
+            Check(output.TextLength<=90000 && output.Text.Contains("ERROR terminal") && output.Text.Contains("[Earlier output truncated]"),"bounded output retains final error");
             form.Sample=new TaskCompletionSource<string>();
             var label=(Label)typeof(MainForm).GetField("gpuLabel",Hidden).GetValue(form);
             int updates=0;label.TextChanged+=delegate{updates++;};

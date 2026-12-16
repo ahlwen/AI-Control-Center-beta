@@ -88,6 +88,8 @@ namespace AIControlCenter
             public string Outcome="";
             public string Error = "";
             public TextBox Log;
+            public readonly StringBuilder PendingOutput=new StringBuilder();
+            public bool FlushPosted;
             public Label StatusLabel;
             public Label Detail;
         }
@@ -370,7 +372,46 @@ namespace AIControlCenter
             gpuLabel.Text="GPU monitoring unavailable";vramLabel.Text="VRAM —";vramBar.Value=0;vramBar.Invalidate();
         }
         // A hidden service page may have no handle. Marshal output through the form.
-        void Log(Service s,string line) { if(WindowClosed||!IsHandleCreated||s.Log==null||s.Log.IsDisposed)return; if(line.Length>4096)line=line.Substring(0,4096); if(InvokeRequired){try{Invoke(new Action<Service,string>(Log),s,line);}catch{}return;} if(s.Log.TextLength>90000)s.Log.Text=s.Log.Text.Substring(45000); s.Log.AppendText("["+DateTime.Now.ToString("HH:mm:ss")+"] "+line+Environment.NewLine); }
+        void Log(Service s,string line)
+        {
+            if(WindowClosed || !IsHandleCreated || s.Log==null)return;
+            if(line.Length>4096)line=line.Substring(0,4096);
+            bool worker=InvokeRequired;
+            lock(s.PendingOutput){
+                // Apply backpressure only to pipe readers. UI messages drain queued lines first.
+                while(worker && s.PendingOutput.Length>=32768 && !WindowClosed)
+                    Monitor.Wait(s.PendingOutput,100);
+                if(WindowClosed)return;
+                s.PendingOutput.Append("[").Append(DateTime.Now.ToString("HH:mm:ss")).Append("] ").AppendLine(line);
+                if(worker){
+                    if(s.FlushPosted)return;
+                    s.FlushPosted=true;
+                }
+            }
+            if(!worker){FlushOutput(s,false);return;}
+            try{BeginInvoke(new Action(()=>FlushOutput(s,true)));}
+            catch(InvalidOperationException){
+                lock(s.PendingOutput){
+                    s.FlushPosted=false;s.PendingOutput.Clear();Monitor.PulseAll(s.PendingOutput);
+                }
+            }
+        }
+        void FlushOutput(Service s,bool posted)
+        {
+            string block;
+            lock(s.PendingOutput){
+                if(posted)s.FlushPosted=false;
+                block=s.PendingOutput.ToString();s.PendingOutput.Clear();
+                Monitor.PulseAll(s.PendingOutput);
+            }
+            if(WindowClosed || block.Length==0 || s.Log.IsDisposed)return;
+            if(s.Log.TextLength+block.Length>90000){
+                string text=s.Log.Text;
+                int cut=text.IndexOf('\n',45000);
+                s.Log.Text="[Earlier output truncated]"+Environment.NewLine+text.Substring(cut<0?45000:cut+1);
+            }
+            s.Log.AppendText(block);
+        }
         void OpenUrl(string url) { try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception ex){MessageBox.Show("Could not open browser: "+ex.Message,"AI Control Center",MessageBoxButtons.OK,MessageBoxIcon.Error);} }
     }
     static class Program
