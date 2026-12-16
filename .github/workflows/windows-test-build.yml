@@ -2,7 +2,14 @@ name: Windows test build
 
 on:
   push:
-    branches: [feature/v1.12.1-stabilization]
+    branches: [main, feature/v1.12.1-stabilization]
+  pull_request:
+    branches: [main]
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -11,7 +18,6 @@ permissions:
 jobs:
   windows:
     name: Build and test Windows x64
-    if: github.ref == 'refs/heads/feature/v1.12.1-stabilization'
     runs-on: windows-2022
     timeout-minutes: 35
     defaults:
@@ -42,6 +48,11 @@ jobs:
           if ((Get-FileHash .\publish\AIControlCenter.exe.config).Hash -ne (Get-FileHash .\AIControlCenter.exe.config).Hash) {
             throw 'MSBuild changed the runtime configuration required by the installed updater.'
           }
+
+          $identity = [Reflection.AssemblyName]::GetAssemblyName("$PWD\publish\AIControlCenter.exe")
+          if ($identity.ProcessorArchitecture -ne 'Amd64') { throw 'Expected x64 executable.' }
+          "TESTED_SHA=$((Get-FileHash publish\AIControlCenter.exe).Hash)" >> $env:GITHUB_ENV
+          "CANDIDATE_TAG=v$($identity.Version.ToString(3))" >> $env:GITHUB_ENV
 
       - name: Run dashboard, service, custom tab and security fixtures
         timeout-minutes: 10
@@ -84,13 +95,21 @@ jobs:
         run: .\tests\Run-CIUpdates.ps1
 
       - name: Stage and verify the tested application
+        env:
+          REQUESTED_TAG: ${{ inputs.version }}
         run: |
           $exe = Get-Item .\publish\AIControlCenter.exe
-          if ($exe.VersionInfo.FileVersion -ne '1.12.1.0' -or $exe.VersionInfo.ProductVersion -ne '1.12.1') {
-            throw "Unexpected release metadata: $($exe.VersionInfo)"
+          $tag = $env:CANDIDATE_TAG
+          if ($env:REQUESTED_TAG -and $env:REQUESTED_TAG -cne $tag) { throw 'Requested tag differs from the tested build.' }
+          if ((Get-FileHash $exe.FullName).Hash -ne $env:TESTED_SHA -or
+              "v$($exe.VersionInfo.FileVersion)" -cne "$tag.0" -or "v$($exe.VersionInfo.ProductVersion)" -cne $tag) {
+            throw "Unexpected binary or release metadata: $($exe.VersionInfo)"
           }
-          .\Prepare-Release.ps1 -Tag v1.12.1 -Destination artifacts -UseExistingBuild
-          $zip = Join-Path $PWD 'artifacts\AI-Control-Center-v1.12.1-Windows-x64.zip'
+          .\Prepare-Release.ps1 -Tag $tag -Destination artifacts -UseExistingBuild
+          $name = "AI-Control-Center-$tag-Windows-x64.zip"
+          $zip = Join-Path $PWD "artifacts\$name"
+          $digest = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ([IO.File]::ReadAllText("$zip.sha256").TrimEnd() -cne "$digest  $name") { throw 'Invalid ZIP checksum file.' }
           $stage = Join-Path $env:RUNNER_TEMP 'windows-test'
           Expand-Archive -LiteralPath $zip -DestinationPath $stage
           $expected = 'AIControlCenter.exe','AIControlCenter.exe.config','README.txt','CHANGELOG.txt','LICENSE'
@@ -99,24 +118,41 @@ jobs:
           foreach ($name in $expected) {
             $file = Get-Item -LiteralPath (Join-Path $stage $name)
             if (!$file.Length) { throw "Empty package file $name" }
-            if ($name -like 'AIControlCenter.exe*' -and
-                (Get-FileHash $file.FullName).Hash -ne (Get-FileHash "publish\$name").Hash) {
-              throw "Packaged $name differs from the tested build."
+            $source = switch ($name) {
+              'README.txt' { 'distribution\README.txt' }
+              'CHANGELOG.txt' { 'distribution\CHANGELOG.txt' }
+              'LICENSE' { 'LICENSE' }
+              'AIControlCenter.exe.config' { 'AIControlCenter.exe.config' }
+              default { "publish\$name" }
+            }
+            if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash $source).Hash) {
+              throw "Packaged $name differs from the tested distribution."
             }
           }
 
-      - name: Fetch the published v1.12.0 upgrade baseline
+      - name: Fetch pinned published upgrade baseline
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download v1.12.0 --pattern AI-Control-Center-v1.12.0-Windows-x64.zip --dir prior
+        run: |
+          $prior = Import-PowerShellDataFile .\tests\UpgradeBaseline.psd1
+          gh release download $prior.Tag --pattern "AI-Control-Center-$($prior.Tag)-Windows-x64.zip" --dir prior
+          if ($LASTEXITCODE) { throw 'Upgrade baseline download failed.' }
 
-      - name: Verify candidate ZIP, upgrade from v1.12.0 and rollback
+      - name: Verify candidate ZIP, upgrade and rollback
         run: .\tests\Run-CIUpdates.ps1 -VerifyRelease
+
+      - name: Upload verified ZIP and checksum for manual release preparation
+        if: inputs.version != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-x64-release
+          path: artifacts/*
+          if-no-files-found: error
 
       - name: Upload unreleased extract-and-run test candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: AI-Control-Center-v1.12.1-TestCandidate-Windows-x64
+          name: AI-Control-Center-${{ env.CANDIDATE_TAG }}-TestCandidate-Windows-x64
           path: ${{ runner.temp }}/windows-test/
           if-no-files-found: error
           retention-days: 14

@@ -5,13 +5,17 @@ $temp=New-Item -ItemType Directory (Join-Path $env:TEMP ('ACC-update-tests-'+[gu
 $old=New-Item -ItemType Directory (Join-Path $temp old)
 $fixture=New-Item -ItemType Directory (Join-Path $temp fixture)
 if (!$UseExistingBuild) { & (Join-Path $project 'Build-Windows.ps1') }
+$candidate=[Reflection.AssemblyName]::GetAssemblyName((Join-Path $project 'publish/AIControlCenter.exe')).Version
 if ($VerifyRelease) {
-    $prior=Join-Path $project 'prior/AI-Control-Center-v1.12.0-Windows-x64.zip'
-    if ((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash -ne 'd75ce7260c24a9e7e29e019a5e2cefbcf84516ee085462faa9bdf9ed88c56af8') {
-        throw 'Published v1.12.0 archive does not match the pinned GitHub release digest.'
+    $baseline=Import-PowerShellDataFile "$PSScriptRoot/UpgradeBaseline.psd1"
+    $prior=Join-Path $project "prior/AI-Control-Center-$($baseline.Tag)-Windows-x64.zip"
+    if ((Get-FileHash -LiteralPath $prior -Algorithm SHA256).Hash -ne $baseline.Sha256) {
+        throw 'Published baseline archive does not match the pinned GitHub release digest.'
     }
     Expand-Archive -LiteralPath $prior -DestinationPath $old.FullName
-    $package=Join-Path $project 'artifacts/AI-Control-Center-v1.12.1-Windows-x64.zip'
+    $previous=[Reflection.AssemblyName]::GetAssemblyName((Join-Path $old 'AIControlCenter.exe')).Version
+    if ("v$($previous.ToString(3))" -cne $baseline.Tag -or $previous -ge $candidate) { throw 'Incorrect upgrade baseline version.' }
+    $package=Join-Path $project "artifacts/AI-Control-Center-v$($candidate.ToString(3))-Windows-x64.zip"
     $newer=Join-Path $project 'publish'
     $homeDir=Join-Path $temp 'user'
     $previewDir=New-Item -ItemType Directory -Force (Join-Path $homeDir 'AppData/Local/AIControlCenter')
@@ -21,7 +25,7 @@ if ($VerifyRelease) {
     Copy-Item "$project/*.cs","$project/*.config","$project/app.manifest","$project/Build-Windows.ps1" $fixture
     Copy-Item "$project/assets" $fixture -Recurse
     $main=Join-Path $fixture AIControlCenter.cs
-    $text=[IO.File]::ReadAllText($main).Replace('1.12.1','1.12.2').Replace('string config=null;', 'string config=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-profile","settings.xml");').Replace('Local\AIControlCenter-v1.1','Local\ACC-fixture-'+[guid]::NewGuid())
+    $text=[IO.File]::ReadAllText($main).Replace($candidate.ToString(3),"$($candidate.Major).$($candidate.Minor).$($candidate.Build+1)").Replace('string config=null;', 'string config=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-profile","settings.xml");').Replace('Local\AIControlCenter-v1.1','Local\ACC-fixture-'+[guid]::NewGuid())
     [IO.File]::WriteAllText($main,$text)
     & "$fixture/Build-Windows.ps1"
     $newer=Join-Path $fixture publish
