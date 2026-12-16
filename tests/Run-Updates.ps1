@@ -1,10 +1,11 @@
+param([switch]$UseExistingBuild)
 $ErrorActionPreference='Stop'
 $project=Split-Path $PSScriptRoot
 $temp=New-Item -ItemType Directory (Join-Path $env:TEMP ('ACC-update-tests-'+[guid]::NewGuid().ToString('N')))
 $old=New-Item -ItemType Directory (Join-Path $temp old)
 $fixture=New-Item -ItemType Directory (Join-Path $temp fixture)
 $previewDir=New-Item -ItemType Directory (Join-Path $old 'fixture-profile')
-& (Join-Path $project 'Build-Windows.ps1')
+if (!$UseExistingBuild) { & (Join-Path $project 'Build-Windows.ps1') }
 Copy-Item "$project/publish/AIControlCenter.exe*" $old
 Copy-Item "$project/*.cs","$project/*.config","$project/app.manifest","$project/Build-Windows.ps1" $fixture
 Copy-Item "$project/assets" $fixture -Recurse
@@ -32,7 +33,7 @@ try{
     try{[Xml.Serialization.XmlSerializer]::new($settings.GetType()).Serialize($stream,$settings)}finally{$stream.Dispose()}
     [IO.File]::WriteAllText((Join-Path $previewDir workflows.xml),'<Workflows><Presets><StartupPreset><Id>fixture</Id><Name>Fixture</Name><Members><string>ollama</string></Members></StartupPreset></Presets><ActiveId>fixture</ActiveId><DefaultId>fixture</DefaultId></Workflows>')
     Copy-Item "$old/AIControlCenter.exe" $temp
-    & $compiler /nologo /platform:x64 "/reference:$temp/AIControlCenter.exe" /reference:System.IO.Compression.dll /reference:System.Net.Http.dll /reference:System.Runtime.Serialization.dll "/out:$temp/Integration.exe" (Join-Path $project "tests\UpdateChecks.cs")
+    & $compiler /nologo /platform:x64 "/reference:$temp/AIControlCenter.exe" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Net.Http.dll /reference:System.Runtime.Serialization.dll "/out:$temp/Integration.exe" (Join-Path $project "tests\UpdateChecks.cs")
     if($LASTEXITCODE){throw 'Update harness build failed'}
     & "$temp/Integration.exe" $old.FullName (Join-Path $fixture publish)
     if($LASTEXITCODE){throw 'Update lifecycle checks failed'}

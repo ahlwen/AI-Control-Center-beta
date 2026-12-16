@@ -1,6 +1,7 @@
+param([switch]$UseExistingBuild)
 $ErrorActionPreference='Stop'
 $project=Split-Path $PSScriptRoot
-& (Join-Path $project 'Build-Windows.ps1')
+if (!$UseExistingBuild) { & (Join-Path $project 'Build-Windows.ps1') }
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $fixtureDir=Join-Path $env:TEMP ('ACC fixture & 100% -'+[guid]::NewGuid())
 New-Item -ItemType Directory $fixtureDir | Out-Null
@@ -18,7 +19,7 @@ try {
     & $compiler /nologo /platform:x64 /target:winexe "/out:$fixtureDir\WorkflowFixture.exe" "$PSScriptRoot\WorkflowFixture.cs"
     if($LASTEXITCODE){throw "Workflow fixture compilation failed"}
     Copy-Item "$fixtureDir\ollama.exe" "$fixtureDir\python.exe"
-    Copy-Item "$project\publish\AIControlCenter.exe" $fixtureDir
+    Copy-Item "$project\publish\AIControlCenter.exe","$project\publish\AIControlCenter.exe.config" $fixtureDir
     Set-Content "$fixtureDir\main.py" '# simulated by Fixture.cs'
     Set-Content "$fixtureDir\Start.bat" "@echo off`r`nnode server.js %*"
     $js=@'

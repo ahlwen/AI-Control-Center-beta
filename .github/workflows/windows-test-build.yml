@@ -1,0 +1,102 @@
+name: Windows test build
+
+on:
+  push:
+    branches: [feature/v1.12-custom-tabs]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Build and test Windows x64
+    if: github.ref == 'refs/heads/feature/v1.12-custom-tabs'
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Check Windows SDK and fixture prerequisites
+        run: |
+          if (-not [Environment]::Is64BitProcess) { throw '64-bit Windows PowerShell is required.' }
+          $refs = "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8"
+          Get-Item "$refs\System.Windows.Forms.dll", "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          Get-Command node.exe, python.exe, git.exe -ErrorAction Stop | Format-Table Name, Source
+          Get-Item "$env:ProgramFiles\Git\cmd\git.exe"
+
+      - name: Restore and build the root .NET Framework 4.8 project (Release x64)
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (!$msbuild) { throw 'Visual Studio MSBuild was not found.' }
+          # Only framework assemblies are required. MSBuild restores any project dependencies.
+          & $msbuild .\AIControlCenter.csproj /restore /t:Rebuild /p:Configuration=Release /p:Platform=x64 /p:Optimize=true /verbosity:minimal
+          if ($LASTEXITCODE) { throw "Release build failed ($LASTEXITCODE)." }
+          Get-Item .\publish\AIControlCenter.exe, .\publish\AIControlCenter.exe.config
+
+      - name: Run dashboard, service, custom tab and security fixtures
+        timeout-minutes: 10
+        run: .\tests\Run-Windows.ps1 -UseExistingBuild
+
+      - name: Check application registration and shortcut import
+        timeout-minutes: 3
+        run: .\tests\Verify-Workflows.ps1
+
+      - name: Check migration from a disposable legacy profile
+        run: |
+          $legacy = Join-Path $env:RUNNER_TEMP 'legacy.xml'
+          '<AppSettings><OllamaKeepAlive>7m</OllamaKeepAlive></AppSettings>' | Set-Content -Encoding UTF8 $legacy
+          .\tests\Verify-Migration.ps1 -SourceSettings $legacy
+
+      - name: Run theme fixtures
+        run: .\tests\Run-Themes.ps1 -Screenshots "$env:RUNNER_TEMP\theme-checks"
+
+      - name: Run backup, recovery and diagnostics fixtures
+        run: .\tests\Run-Support.ps1 -Output $env:RUNNER_TEMP
+
+      - name: Verify restore gate using the disposable support fixture
+        run: |
+          $fixture = @(Get-ChildItem $env:RUNNER_TEMP -Directory -Filter 'support-*')
+          if ($fixture.Count -ne 1) { throw 'Expected one support fixture directory.' }
+          .\tests\Run-RestoreGate.ps1 -Fixture $fixture[0].FullName -Executable "$PWD\publish\AIControlCenter.exe"
+
+      - name: Check Tailscale exit behavior with the VPN fixture
+        run: .\tests\Run-VpnExit.ps1 -Output $env:RUNNER_TEMP
+
+      - name: Run reliability fixtures
+        run: .\tests\Run-Reliability.ps1 -Python (Get-Command python.exe).Source -UseExistingBuild
+
+      - name: Test update and rollback in isolated copies
+        run: .\tests\Run-Updates.ps1 -UseExistingBuild
+
+      - name: Stage and verify the tested application
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'windows-test.zip'
+          $stage = Join-Path $env:RUNNER_TEMP 'windows-test'
+          .\Package-Public.ps1 -Destination $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $stage
+          $expected = 'AIControlCenter.exe','AIControlCenter.exe.config','README.txt','CHANGELOG.txt','LICENSE'
+          $actual = Get-ChildItem -LiteralPath $stage -Force
+          if (Compare-Object $expected $actual.Name) { throw 'Unexpected or missing package files.' }
+          foreach ($name in $expected) {
+            $file = Get-Item -LiteralPath (Join-Path $stage $name)
+            if (!$file.Length) { throw "Empty package file $name" }
+            if ($name -like 'AIControlCenter.exe*' -and
+                (Get-FileHash $file.FullName).Hash -ne (Get-FileHash "publish\$name").Hash) {
+              throw "Packaged $name differs from the tested build."
+            }
+          }
+
+      - name: Upload extract-and-run test build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: AI-Control-Center-v1.12.0-test-windows-x64
+          path: ${{ runner.temp }}/windows-test/
+          if-no-files-found: error
+          retention-days: 14
