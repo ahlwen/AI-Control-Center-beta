@@ -79,6 +79,14 @@ internal class ThemeChecks {
             if(editorFailure!=null)throw editorFailure;
             Check(temporary && reset && ArcaneTheme.Current.Name==custom.Name,"editor Apply, Reset and Cancel restore original appearance");
             Check(ArcaneTheme.Cyan==ColorTranslator.FromHtml("#17CFAE") && ((TableLayoutPanel)Member(form,"themeRoot")).BackgroundImage!=null,"custom color and main artwork applied");
+            var surface=(TableLayoutPanel)Member(form,"themeRoot");
+            var previousImage=surface.BackgroundImage;
+            int initialWidth=form.Width;
+            form.Width-=15;form.Width-=15;form.Width=initialWidth;
+            Check(surface.BackgroundImage==previousImage,"resize burst reuses the last wallpaper");
+            Pump();Pump();
+            Check(surface.BackgroundImage!=null && surface.BackgroundImage!=previousImage &&
+                surface.BackgroundImage.Size==surface.Size,"custom wallpaper settles at final dimensions");
             var package=Path.Combine(temp,"export.acctheme");ThemeFiles.Write(package,custom);
             using(var other=new MainForm(second)){
                 var imported=ThemeFiles.Read(package);Call(other,"StoreTheme",imported);Call(other,"ActivateTheme",imported,false);

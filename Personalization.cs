@@ -26,7 +26,9 @@ namespace AIControlCenter {
             try{applied=ResolveTheme(settings.SelectedTheme);}catch{applied=VisualTheme.Builtins[0];}
             ArcaneTheme.Current=applied;
         }
+        readonly Timer wallpaperResize=new Timer{Interval=90};
         void RefreshWallpaper(){
+            wallpaperResize.Stop();
             if(themeRoot==null)return;
             var previous=themeRoot.BackgroundImage;themeRoot.BackgroundImage=null;if(previous!=null)previous.Dispose();
             if(wall==null || !settings.ShowArtwork || themeRoot.Width<1 || themeRoot.Height<1)return;
@@ -115,8 +117,16 @@ namespace AIControlCenter {
             int row=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));grid.Controls.Add(tools,0,row);grid.SetColumnSpan(tools,2);
             row=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,84));grid.Controls.Add(themeSample,0,row);grid.SetColumnSpan(themeSample,2);
             PopulateThemes(applied.Id);
-            themeRoot.SizeChanged+=delegate{if(wall!=null)RefreshWallpaper();};
-            Disposed+=delegate{if(wall!=null)wall.Dispose();if(themeRoot.BackgroundImage!=null)themeRoot.BackgroundImage.Dispose();};
+            // Keep the last image during a drag. Theme and intensity edits still render immediately.
+            wallpaperResize.Tick+=delegate{
+                wallpaperResize.Stop();
+                if(!WindowClosed)RefreshWallpaper();
+            };
+            themeRoot.SizeChanged+=delegate{
+                if(WindowClosed || wall==null || !settings.ShowArtwork)return;
+                wallpaperResize.Stop();wallpaperResize.Start();
+            };
+            Disposed+=delegate{wallpaperResize.Dispose();if(wall!=null)wall.Dispose();if(themeRoot.BackgroundImage!=null)themeRoot.BackgroundImage.Dispose();};
         }
     }
 }
