@@ -149,8 +149,8 @@ namespace AIControlCenter
         }
         void BuildUI()
         {
-            var root = themeRoot = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Padding=new Padding(16), BackColor=BackColor };
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 170)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40)); root.RowStyles.Add(new RowStyle(SizeType.Percent,100)); Controls.Add(root);
+            var root = themeRoot = new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=5, Padding=new Padding(16), BackColor=BackColor };
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 170)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, 52)); root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40)); root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); root.RowStyles.Add(new RowStyle(SizeType.Percent,100)); Controls.Add(root);
             BuildWorkshopHeader(root);
             var toolbar=new TableLayoutPanel {Dock=DockStyle.Fill,RowCount=1,ColumnCount=2,Margin=Padding.Empty,Padding=new Padding(0,6,0,2)};
             toolbar.RowStyles.Add(new RowStyle(SizeType.Percent,100));toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));toolbar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -161,9 +161,11 @@ namespace AIControlCenter
             allStop=MakeButton("Stop All",ButtonRole.Danger,112); allStop.Click+=async delegate { await Run(async delegate { if(ConfirmStop("all servers and Tailscale remote access")) await StopAllManaged(); }); }; actions.Controls.Add(allStop);
             Button openT=MakeButton("Open SillyTavern",ButtonRole.Secondary,154); openT.Click+=delegate { OpenFrontend(services["tavern"]); }; shortcuts.Controls.Add(openT);
             Button openC=MakeButton("Open ComfyUI",ButtonRole.Secondary,135); openC.Click+=delegate { OpenFrontend(services["comfy"]); }; shortcuts.Controls.Add(openC);
-            tabs.ItemSize=new Size(103,36); tabs.Dock=DockStyle.Fill; tabs.Appearance=TabAppearance.Normal; AddDashboard(root,actions); root.Controls.Add(tabs,0,3);
-            var initialPage=AddServiceTab(services["ollama"]); AddServiceTab(services["comfy"]); AddServiceTab(services["tavern"]); AddVpnTab(); AddSettingsTab(); AddApplicationsTab(); AddUpdatesTab(); AddCreditsTab();
-            tabs.SelectedTab=initialPage;
+            tabs.ItemSize=new Size(103,36); tabs.Dock=DockStyle.Fill; tabs.Appearance=TabAppearance.Normal; AddDashboard(root,actions); root.Controls.Add(tabPicker,0,3); root.Controls.Add(tabs,0,4);
+            BuildServicePages();
+            AddSettingsTab(); AddApplicationsTab(); AddUpdatesTab(); AddCreditsTab();
+            utilityPages=tabs.TabPages.Cast<TabPage>().ToArray();
+            BindWorkflows();
             tray.Icon=Branding.ApplicationIcon; tray.Text="AI Control Center - Arcane Workshop"; tray.Visible=true; var menu=ArcaneTheme.CreateMenu(); menu.Items.Add("Show",null,delegate { Show(); WindowState=FormWindowState.Normal; Activate(); }); menu.Items.Add("Exit",null,delegate { explicitExit=true; Close(); }); tray.ContextMenuStrip=menu; tray.DoubleClick+=delegate { Show(); WindowState=FormWindowState.Normal; Activate(); };
         }
         Button MakeButton(string text,ButtonRole role,int width)
@@ -174,7 +176,7 @@ namespace AIControlCenter
         }
         TabPage AddServiceTab(Service s)
         {
-            var page=new TabPage(s.Name) { BackColor=Color.FromArgb(25,29,36), ForeColor=ForeColor }; tabs.TabPages.Add(page);
+            var page=new TabPage(s.Name) { BackColor=Color.FromArgb(25,29,36), ForeColor=ForeColor };
             var panel=new TableLayoutPanel { Dock=DockStyle.Fill, Padding=new Padding(16), ColumnCount=1, RowCount=4 }; panel.RowStyles.Add(new RowStyle(SizeType.Absolute,66)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute,42)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute,34)); panel.RowStyles.Add(new RowStyle(SizeType.Percent,100)); page.Controls.Add(panel);
             var line=new FlowLayoutPanel { Dock=DockStyle.Fill, WrapContents=false, Padding=new Padding(0,12,0,0) };
             s.StatusLabel=new ArcaneStatusIndicator { Text="● Offline", AutoSize=true, Font=new Font("Segoe UI Semibold",13F), ForeColor=Color.Silver, Margin=new Padding(0,0,32,0) }; line.Controls.Add(s.StatusLabel);
@@ -295,7 +297,8 @@ namespace AIControlCenter
         {
             try { var psi=new ProcessStartInfo(Safety.Tool("nvidia-smi.exe"),"--query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw --format=csv,noheader,nounits") {UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true}; using(Process p=Process.Start(psi)){var read=Safety.ReadLimited(p.StandardOutput,16384);var drain=Safety.ReadLimited(p.StandardError,8192);if(!await Task.Run(()=>p.WaitForExit(2000))){p.Kill();throw new TimeoutException();}string line=await read;await drain;string[] a=line.Trim().Split(',');if(a.Length>=4){int temp=Int32.Parse(a[0].Trim()),util=Int32.Parse(a[1].Trim()),used=Int32.Parse(a[2].Trim()),total=Int32.Parse(a[3].Trim());gpuLabel.Text="GPU  "+temp+"°C   "+util+"%"+(a.Length>4?"   "+a[4].Trim()+" W":"");vramBar.Maximum=Math.Max(1,total);vramBar.Value=Math.Min(used,vramBar.Maximum);vramBar.Invalidate();vramLabel.Text=(used/1024.0).ToString("0.0")+" / "+(total/1024.0).ToString("0.0")+" GB VRAM";return;}} }catch{} gpuLabel.Text="GPU monitoring unavailable";vramLabel.Text="VRAM —";vramBar.Value=0;vramBar.Invalidate();
         }
-        void Log(Service s,string line) { if(s.Log==null||s.Log.IsDisposed)return; if(line.Length>4096)line=line.Substring(0,4096); if(s.Log.InvokeRequired){try{s.Log.Invoke(new Action<Service,string>(Log),s,line);}catch{}return;} if(s.Log.TextLength>90000)s.Log.Text=s.Log.Text.Substring(45000); s.Log.AppendText("["+DateTime.Now.ToString("HH:mm:ss")+"] "+line+Environment.NewLine); }
+        // A hidden service page may have no handle. Marshal output through the form.
+        void Log(Service s,string line) { if(s.Log==null||s.Log.IsDisposed)return; if(line.Length>4096)line=line.Substring(0,4096); if(InvokeRequired){try{Invoke(new Action<Service,string>(Log),s,line);}catch{}return;} if(s.Log.TextLength>90000)s.Log.Text=s.Log.Text.Substring(45000); s.Log.AppendText("["+DateTime.Now.ToString("HH:mm:ss")+"] "+line+Environment.NewLine); }
         void OpenUrl(string url) { try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception ex){MessageBox.Show("Could not open browser: "+ex.Message,"AI Control Center",MessageBoxButtons.OK,MessageBoxIcon.Error);} }
     }
     static class Program

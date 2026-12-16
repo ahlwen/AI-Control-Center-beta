@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Windows.Forms;
 using System.Threading.Tasks;
 using AIControlCenter;
 
@@ -47,6 +48,14 @@ partial class Integration
         Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(order) && !plan.ServiceTabs.Single(t=>t.Id=="comfy").Visible
               && plan.Applications.Single().Id==app.Id && plan.Active.Members.SequenceEqual(members),
               "tab order and visibility survive rename and reload without changing preset order");
+
+        using(var reopened=new MainForm(settings)){
+            var pages=(TabControl)typeof(MainForm).GetField("tabs",Hidden).GetValue(reopened);
+            Check(pages.SelectedTab.Name==app.Id && pages.SelectedTab.Text=="Renamed" &&
+                  pages.TabPages.Cast<TabPage>().Select(t=>t.Text).SequenceEqual(new[]{"Renamed","Ollama",
+                      "Tailscale","SillyTavern","Settings","Applications","Updates","Credits"}),
+                  "startup renders saved order, hidden built-ins and current registration names");
+        }
 
         foreach(bool personal in new[]{false,true}){
             string archive=Path.Combine(folder,personal?"private.accbackup":"portable.accbackup");
@@ -146,7 +155,21 @@ partial class Integration
                 string script=Path.Combine(dir,"workflow sample"+ext),result=Path.Combine(dir,"ran"+ext+".txt");
                 File.WriteAllText(script,"@echo off\r\n> \"ran"+ext+".txt\" echo %~1\r\n");
                 var batch=new RegisteredApp{Name="Script",Target=script,Arguments="\"hello world\""};
-                await Call("StartCustom",batch);await Call("StartCustom",batch);
+                if(ext==".cmd"){
+                    var withTab=draft.Copy();
+                    withTab.Applications.Add(batch);
+                    withTab.ServiceTabs=new[]{new ServiceTab{Id=batch.Id}};
+                    bind.Invoke(form,new object[]{withTab});
+                    await Call("RefreshCustom");
+                    var page=((TabControl)Field("tabs")).TabPages[batch.Id];
+                    var start=page.Controls.Find("CustomStart",true).Single();
+                    Check(start.Enabled,"custom tab ready before script launch");
+                    typeof(Button).GetMethod("OnClick",Hidden).Invoke(start,new object[]{EventArgs.Empty});
+                    for(int wait=0;wait<100 && (bool)Field("busy");wait++)await Task.Delay(50);
+                    Check(!(bool)Field("busy") && !start.Enabled && (bool)StateValue(batch,"Sent"),
+                          "tab launch updates shared launch guard");
+                }else await Call("StartCustom",batch);
+                await Call("StartCustom",batch);
                 for(int i=0;i<40 && !File.Exists(result);i++)await Task.Delay(100);
                 Check(File.ReadAllText(result).Trim()=="hello world" && (bool)StateValue(batch,"Sent"),"launch-only guard and safe argument delivery "+ext);
             }

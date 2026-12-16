@@ -259,7 +259,6 @@ namespace AIControlCenter
         void AddVpnTab()
         {
             var page=vpnPage=new TabPage("Tailscale"){BackColor=Color.FromArgb(25,29,36),ForeColor=ForeColor};
-            tabs.TabPages.Add(page);
             var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(16)};
             foreach(int height in new[]{52,38,52})layout.RowStyles.Add(new RowStyle(SizeType.Absolute,height));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));page.Controls.Add(layout);

@@ -4,7 +4,7 @@ Open **Settings > Backup & Diagnostics**. All exports stay on the computer until
 
 ## Service tab preferences (development branch)
 
-Both backup modes include the ordered `ServiceTabs` entries in `workflows.xml`. Each entry stores visibility and a built-in key or registered application ID. Portable exports retain these links when they replace application names and paths. The dashboard does not yet render these preferences.
+Both backup modes include the ordered `ServiceTabs` entries in `workflows.xml`. Each entry stores visibility and a built-in key or registered application ID. Portable exports retain these links when they replace application names and paths. The dashboard displays visible service tabs in saved order, followed by Settings, Applications, Updates and Credits. When the tabs exceed the available width, use the selector above them to jump to any page.
 
 Profiles without a layout start with Ollama, ComfyUI, SillyTavern and Tailscale visible in that order. Loading alone leaves the file unchanged. Resetting the layout restores these defaults and removes custom tab entries while keeping registrations and presets. Utility pages stay outside the layout.
 

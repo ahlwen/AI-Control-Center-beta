@@ -203,7 +203,7 @@ namespace AIControlCenter
             initialized=true;
             ControlsForState();
         }
-        void ShowVpnTab(){tabs.SelectedTab=vpnPage;}
+        void ShowVpnTab(){tabs.SelectedTab=tabs.TabPages.Contains(vpnPage)?vpnPage:settingsPage;}
 
         void ControlsForState()
         {
