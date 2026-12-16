@@ -54,6 +54,11 @@ jobs:
           "TESTED_SHA=$((Get-FileHash publish\AIControlCenter.exe).Hash)" >> $env:GITHUB_ENV
           "CANDIDATE_TAG=v$($identity.Version.ToString(3))" >> $env:GITHUB_ENV
 
+      - name: Measure isolated WinForms workloads
+        if: github.ref == 'refs/heads/feature/v1.13-audit-closure'
+        timeout-minutes: 5
+        run: .\tests\Run-Benchmarks.ps1
+
       - name: Run dashboard, service, custom tab and security fixtures
         timeout-minutes: 10
         run: .\tests\Run-Windows.ps1 -UseExistingBuild
