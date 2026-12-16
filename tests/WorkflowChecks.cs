@@ -13,7 +13,116 @@ partial class Integration
     static object StateValue(RegisteredApp a,string field){
         var obj=((IDictionary)Field("customStates"))[a.Id];return obj.GetType().GetField(field,Hidden).GetValue(obj);
     }
+    static void EditTabs(MainForm window,bool confirm,Action<TabManager> edit)
+    {
+        using(var editor=window.CreateTabManager(owner=>confirm)){
+            Exception error=null;
+            editor.Shown+=delegate{
+                try{edit(editor);}
+                catch(Exception ex){error=ex;}
+                finally{if(editor.DialogResult==DialogResult.None)editor.DialogResult=DialogResult.Cancel;}
+            };
+            editor.ShowDialog();
+            if(error!=null)throw new Exception("Manage Tabs check failed",error);
+        }
+    }
+
+    static Button TabAction(Control parent,string text)
+    {
+        return parent.Controls.Cast<Control>().SelectMany(c=>c.Controls.Cast<Control>())
+            .SelectMany(c=>c.Controls.OfType<Button>()).Single(b=>b.Text.Replace("&","")==text);
+    }
+
+    static void CheckTabManager()
+    {
+        string folder=Directory.CreateDirectory(Path.Combine(dir,"tab editor")).FullName;
+        string settings=Path.Combine(folder,"settings.xml"),path=Path.Combine(folder,"workflows.xml");
+        var config=new AppSettings();
+        var plan=Workflows.Default(config);
+        var app=new RegisteredApp{Name=new string('W',95)+" & A",Target=Path.Combine(dir,"WorkflowFixture.exe")};
+        plan.Applications.Add(app);
+        plan.Active.Members.Add(app.Id);
+        var members=plan.Active.Members.ToArray();
+        ProfileFiles.Setup(settings,path,config,plan);
+        string revision=ProfileFiles.Revision(path);
+        var sameName=app.Copy();
+        sameName.Id=Guid.NewGuid().ToString("N");
+        sameName.Target=Path.Combine(dir,"other.exe");
+        var duplicatePlan=plan.Copy();
+        duplicatePlan.Applications.Add(sameName);
+        duplicatePlan.ServiceTabs=duplicatePlan.ServiceTabs.Concat(new[]{new ServiceTab{Id=Guid.NewGuid().ToString("N")}}).ToArray();
+        using(var editor=new TabManager(duplicatePlan,id=>id,next=>{},owner=>false)){
+            var available=(ListBox)editor.Controls.Find("AvailableApps",true).Single();
+            var order=(CheckedListBox)editor.Controls.Find("TabOrder",true).Single();
+            Check(order.Items.Count==4 && available.Items.Count==2 &&
+                  available.GetItemText(available.Items[1]).Contains(sameName.Target),
+                  "editor skips deleted registrations and distinguishes identical names by target");
+        }
+        using(var window=new MainForm(settings)){
+            var tabs=(TabControl)typeof(MainForm).GetField("tabs",Hidden).GetValue(window);
+            var utilities=tabs.TabPages.Cast<TabPage>().Where(p=>p.Name=="").ToArray();
+            var settingsPage=utilities.Single(p=>p.Text=="Settings");
+            tabs.SelectedTab=settingsPage;
+            Check(settingsPage.Controls.Find("ManageTabs",true).Length==1,"Settings exposes Manage Tabs");
+            EditTabs(window,false,editor=>{
+                var order=(CheckedListBox)editor.Controls.Find("TabOrder",true).Single();
+                var apps=(ListBox)editor.Controls.Find("AvailableApps",true).Single();
+                Check(order.CheckedItems.Count==4 && !TabAction(editor,"Remove tab").Enabled &&
+                    !TabAction(editor,"Move up").Enabled,"built-ins start checked and cannot be removed");
+                Check(apps.Items.Count==1 && apps.Items[0].ToString()==app.Name && apps.HorizontalScrollbar,
+                    "available list preserves long names");
+                order.SetItemChecked(0,false);
+                TabAction(editor,"Add tab").PerformClick();
+                TabAction(editor,"Cancel").PerformClick();
+            });
+            Check(ProfileFiles.Revision(path)==revision && tabs.TabPages.ContainsKey("ollama") &&
+                  !tabs.TabPages.ContainsKey(app.Id),"cancel leaves profile and dashboard unchanged");
+            EditTabs(window,false,editor=>{
+                var order=(CheckedListBox)editor.Controls.Find("TabOrder",true).Single();
+                order.SetItemChecked(0,false);
+                TabAction(editor,"Move down").PerformClick();
+                Check(!order.GetItemChecked(1) && order.GetItemChecked(0),"visibility follows a reordered tab");
+                TabAction(editor,"Add tab").PerformClick();
+                Check(!TabAction(editor,"Add tab").Enabled && !TabAction(editor,"Move down").Enabled &&
+                    order.GetItemChecked(4) && order.HorizontalExtent>order.Width,"custom tab added once with scrollable name");
+                TabAction(editor,"Move up").PerformClick();
+                TabAction(editor,"Restore Default Layout").PerformClick();
+                Check(order.Items.Count==5 && !order.GetItemChecked(1),"declining reset preserves edits");
+                TabAction(editor,"Apply").PerformClick();
+            });
+            Check(tabs.SelectedTab==settingsPage && tabs.TabPages.Cast<TabPage>().Skip(4).SequenceEqual(utilities) &&
+                  tabs.TabPages.Cast<TabPage>().Take(4).Select(p=>p.Name).SequenceEqual(new[]{"comfy","tavern",app.Id,"tailscale"}),
+                  "apply immediately updates visible order while retaining utility pages and selection");
+        }
+        using(var window=new MainForm(settings)){
+            var tabs=(TabControl)typeof(MainForm).GetField("tabs",Hidden).GetValue(window);
+            Check(tabs.TabPages.ContainsKey(app.Id) && !tabs.TabPages.ContainsKey("ollama") &&
+                  tabs.SelectedTab.Name=="comfy","managed tabs persist across restart");
+            EditTabs(window,false,editor=>{
+                var order=(CheckedListBox)editor.Controls.Find("TabOrder",true).Single();
+                order.SelectedIndex=3;
+                TabAction(editor,"Remove tab").PerformClick();
+                Check(TabAction(editor,"Add tab").Enabled,"removed application is available again");
+                TabAction(editor,"Apply").PerformClick();
+            });
+            var saved=Workflows.ReadFile(path);
+            Check(!tabs.TabPages.ContainsKey(app.Id) && saved.Applications.Single().Id==app.Id &&
+                  saved.Active.Members.SequenceEqual(members),"removal preserves registration and preset");
+            EditTabs(window,true,editor=>{
+                TabAction(editor,"Add tab").PerformClick();
+                TabAction(editor,"Restore Default Layout").PerformClick();
+                TabAction(editor,"Apply").PerformClick();
+            });
+            saved=Workflows.ReadFile(path);
+            Check(saved.ServiceTabs.All(t=>t.Visible) && saved.ServiceTabs.Select(t=>t.Id).SequenceEqual(Workflows.BuiltIns)
+                  && tabs.TabPages.Cast<TabPage>().Take(4).Select(p=>p.Name).SequenceEqual(Workflows.BuiltIns)
+                  && saved.Applications.Single().Id==app.Id && saved.Active.Members.SequenceEqual(members),
+                  "confirmed reset restores live and persisted defaults without changing presets");
+        }
+    }
+
     static void ServiceTabChecks(){
+        CheckTabManager();
         string folder=Directory.CreateDirectory(Path.Combine(dir,"tab profile")).FullName;
         string path=Path.Combine(folder,"workflows.xml"), settings=Path.Combine(folder,"settings.xml");
         var legacy=new AppSettings{IncludeOllama=false,IncludeComfy=true};

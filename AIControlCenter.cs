@@ -226,6 +226,7 @@ namespace AIControlCenter
             scan.Click+=async delegate{await Run(async delegate{Configure(false,true);await RefreshStates();});};
             configure.Click+=async delegate{await Run(async delegate{Configure(false,false);await RefreshStates();});};
             int configRow=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,48));grid.Controls.Add(scan,0,configRow);grid.Controls.Add(configure,1,configRow);
+            AddTabManagement(grid);
             AddSupport(grid);AddAppearance(grid);Section(grid,"Service and Connection Settings");
             AddTextSetting(grid,"Ollama keep-alive",()=>settings.OllamaKeepAlive,v=>settings.OllamaKeepAlive=v);
             AddTextSetting(grid,"SillyTavern frontend address",()=>settings.TavernHost,v=>settings.TavernHost=v);
