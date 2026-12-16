@@ -18,6 +18,22 @@ internal class ThemeChecks {
     static void Pump(){var end=DateTime.UtcNow.AddMilliseconds(120);do{Application.DoEvents();System.Threading.Thread.Sleep(8);}while(DateTime.UtcNow<end);}
     static Control[] Children(Control parent){return parent.Controls.Cast<Control>().SelectMany(c=>new[]{c}.Concat(Children(c))).ToArray();}
     static void Click(Control parent,string caption){Children(parent).OfType<Button>().Single(b=>b.Text==caption).PerformClick();}
+    internal static void CheckImportLabel(TabPage settings){
+        var button=Children(settings).OfType<Button>().Single(b=>b.Text=="Import / Restore Configuration");
+        Font original=button.Font;
+        using(var larger=new Font(original.FontFamily,original.Size*1.25f,original.Style,original.Unit)){
+            try{
+                foreach(var font in new[]{original,larger}){
+                    button.Font=font;button.Parent.PerformLayout();Pump();
+                    var text=TextRenderer.MeasureText(button.Text,font);
+                    Check(button.AutoSize && button.Width>=button.PreferredSize.Width &&
+                        button.ClientSize.Width>=text.Width && button.ClientSize.Height>=text.Height &&
+                        button.Right<=button.Parent.ClientSize.Width,
+                        "Import / Restore Configuration fits "+(font==original?"normal":"125%")+" font");
+                }
+            }finally{button.Font=original;}
+        }
+    }
     static string Config(string root){
         Directory.CreateDirectory(root);var config=Path.Combine(root,"settings.xml");
         var prefs=new AppSettings{ManageTavern=false,ManageComfy=false,ManageOllama=false,ManageVpn=false,ArtworkIntensity=27};
@@ -30,6 +46,8 @@ internal class ThemeChecks {
         using(var form=new MainForm(cfg)){
             form.Show();Pump();Check(ArcaneTheme.Current.Id=="Arcane Workshop" && ((AppSettings)Member(form,"settings")).ArtworkIntensity==27,"legacy artwork preferences");
             var tabs=(TabControl)Member(form,"tabs");
+            tabs.SelectedTab=tabs.TabPages.Cast<TabPage>().Single(page=>page.Text=="Settings");Pump();
+            CheckImportLabel(tabs.SelectedTab);
             foreach(var t in VisualTheme.Builtins){
                 Call(form,"ActivateTheme",t,false);Pump();Check(t.ContrastWarning()=="" && form.BackColor==t.ColorOf("Background"),t.Name+" palette and text contrast");
                 Check(ArcaneTheme.Status("Ready")==ArcaneTheme.Cyan && ArcaneTheme.Status("Port Conflict")==ArcaneTheme.Error &&

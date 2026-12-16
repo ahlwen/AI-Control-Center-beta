@@ -230,7 +230,7 @@ namespace AIControlCenter {
             int row=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));grid.Controls.Add(panel,0,row);grid.SetColumnSpan(panel,2);
             Action<string,Func<Task>> add=(label,fn)=>{var button=WorkflowEditor.Button(label);panel.Controls.Add(button);button.Click+=async delegate{await Run(fn);};};
             add("Export configuration",()=>{Backup(false);return Task.FromResult(0);});
-            add("Restore configuration",()=>{Backup(true);return Task.FromResult(0);});
+            add("Import / Restore Configuration",()=>{Backup(true);return Task.FromResult(0);});
             add("Review / export diagnostic report",ReviewReport);
             var toggle=WorkflowEditor.Button("Start debug session");var status=new Label{AutoSize=true};panel.Controls.Add(toggle);panel.Controls.Add(status);
             Action sync=()=>{toggle.Text=events.Active?"Stop debug session":"Start debug session";status.Text="Debug: "+events.Status;};
