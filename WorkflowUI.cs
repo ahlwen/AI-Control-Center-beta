@@ -106,14 +106,22 @@ namespace AIControlCenter
             stop.Click+=async delegate{var a=current();if(a!=null && ConfirmStop(a.Name))await Run(async delegate{if(!await CloseCustom(a))MessageBox.Show(this,Runtime(a).Status,Text);await RefreshCustom();});};
             reset.Click+=delegate{var a=current();if(a==null || busy)return;
                 if(MessageBox.Show(this,"Confirm that the launched application has exited. Reset its launch guard?",Text,MessageBoxButtons.YesNo)==DialogResult.Yes){
-                    var s=Runtime(a);s.Sent=false;s.CanStart=true;UpdateAppControls();}};
+                    ResetLaunchGuard(a);UpdateAppControls();}};
+        }
+        internal void ResetLaunchGuard(RegisteredApp app){
+            var state=Runtime(app);
+            if(!app.LaunchOnly || Alive(state.Owned))return;
+            state.Sent=false;state.CanStart=true;
+        }
+        internal bool CanChangeRegistration(RegisteredApp app){
+            var state=Runtime(app);
+            return !Alive(state.Owned) && !state.Requested.HasValue && !(app.LaunchOnly && app.Detect && state.Sent);
         }
         void ManageApp(string action){
             var next=workflows.Copy();var selected=appList.SelectedItem as RegisteredApp;
             var a=action=="Register"?new RegisteredApp():selected==null?null:next.Applications.First(x=>x.Id==selected.Id);
             if(a==null)return;
-            var state=Runtime(a);
-            if(Alive(state.Owned) || state.Requested.HasValue || state.Sent && a.LaunchOnly)throw new IOException("Wait for the owned process to exit and clear any launch guard before changing this registration.");
+            if(!CanChangeRegistration(a))throw new IOException("Wait for the owned process to exit and clear any launch guard before changing this registration.");
             if(action=="Remove"){
                 if(MessageBox.Show(this,"Remove "+a.Name+" from all presets?",Text,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
                 next.Applications.Remove(a);foreach(var p in next.Presets)p.Members.Remove(a.Id);

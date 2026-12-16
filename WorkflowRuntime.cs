@@ -104,7 +104,7 @@ namespace AIControlCenter
             try{
                 await ObserveCustomCore(app,token,requireDetection);token.ThrowIfCancellationRequested();if(!state.CanStart)return;
                 app.Validate(true);
-                state.Status="Starting";state.CanStart=false;state.Requested=healthClock.ElapsedMilliseconds;state.Failure="";
+                state.Status="Starting";state.CanStart=false;state.Requested=app.LaunchOnly?(long?)null:healthClock.ElapsedMilliseconds;state.Failure="";
                 var info=new ProcessStartInfo(app.Target,app.Arguments){UseShellExecute=false,WorkingDirectory=app.WorkingDirectory};
                 if(app.Script){info.FileName=Path.Combine(Environment.SystemDirectory,"cmd.exe");BatchArguments(info,app.Target,app.Arguments);}
                 token.ThrowIfCancellationRequested();var p=Process.Start(info);

@@ -242,6 +242,7 @@ partial class Integration
             await Call("ObserveCustom",a);Check((string)StateValue(a,"Status")=="Running" && File.ReadAllLines(count).Length==1,"overlapping preset skips running executable without a port");
             draft.Active.Members.Clear();bind.Invoke(form,new object[]{draft});await Call("StartGroup",false);
             Check(!((Process)StateValue(a,"Owned")).HasExited,"excluded application survives preset switch");
+            Check(!form.CanChangeRegistration(a),"owned process blocks edit and removal");
             var proc=(Process)StateValue(a,"Owned");
             for(int i=0;i<40 && proc.MainWindowHandle==IntPtr.Zero;i++){proc.Refresh();await Task.Delay(100);}
             await Call("CloseCustom",a);Check(proc.HasExited,"gracefully closes the owned window");
@@ -281,6 +282,18 @@ partial class Integration
                 await Call("StartCustom",batch);
                 for(int i=0;i<40 && !File.Exists(result);i++)await Task.Delay(100);
                 Check(File.ReadAllText(result).Trim()=="hello world" && (bool)StateValue(batch,"Sent"),"launch-only guard and safe argument delivery "+ext);
+                var launcher=(Process)StateValue(batch,"Owned");
+                if(launcher!=null)Check(launcher.WaitForExit(5000),"script launcher exits");
+                await Call("ObserveCustom",batch);
+                Check(StateValue(batch,"Requested")==null && !form.CanChangeRegistration(batch),"automatic script guarded after exit");
+                form.ResetLaunchGuard(batch);
+                Check(form.CanChangeRegistration(batch) && (bool)StateValue(batch,"CanStart"),"reset permits edit and removal");
+                batch.Detect=false;batch.Mode=MonitorMode.LaunchOnly;
+                await Call("StartCustom",batch);
+                launcher=(Process)StateValue(batch,"Owned");
+                Check(launcher!=null && launcher.WaitForExit(5000),"unguarded launch succeeds");
+                await Call("ObserveCustom",batch);
+                Check(form.CanChangeRegistration(batch) && (bool)StateValue(batch,"CanStart"),"unguarded registration editable after exit");
             }
             var missing=new RegisteredApp{Name="Missing",Target=Path.Combine(dir,"absent.exe")};
             await Call("StartCustom",missing);await Call("ObserveCustom",missing);
