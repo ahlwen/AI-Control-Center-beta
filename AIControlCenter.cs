@@ -298,10 +298,9 @@ namespace AIControlCenter
                 if(editor.ShowDialog(this)!=DialogResult.OK)return false;
                 var draft=editor.Result;
                 var next=workflows.Copy();
-                bool[] include={draft.IncludeTavern,draft.IncludeOllama,draft.IncludeComfy,draft.IncludeTailscale};
-                for(int i=0;i<serviceKeys.Length;i++){
-                    string key=serviceKeys[i];
-                    if(!include[i])next.Active.Members.Remove(key);
+                foreach(var member in LegacyMember.Dashboard){
+                    string key=member.Key;
+                    if(!member.Included(draft))next.Active.Members.Remove(key);
                     else if(!next.Active.Members.Contains(key))next.Active.Members.Add(key);
                 }
                 if(!ConfirmRemovedRules(next))return false;

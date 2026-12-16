@@ -104,6 +104,23 @@ namespace AIControlCenter
         [XmlAttribute] public bool Visible=true;
     }
 
+    // XML membership is keyed independently of dashboard, launch and tab order.
+    internal sealed class LegacyMember {
+        internal readonly string Key,Name,Element;
+        internal readonly Func<AppSettings,bool> Included;
+        internal readonly Action<AppSettings,bool> Set;
+        LegacyMember(string key,string name,string element,Func<AppSettings,bool> read,Action<AppSettings,bool> write){
+            Key=key;Name=name;Element=element;Included=read;Set=write;
+        }
+        internal static readonly LegacyMember[] Dashboard={
+            new LegacyMember("tavern","SillyTavern","IncludeTavern",s=>s.IncludeTavern,(s,v)=>s.IncludeTavern=v),
+            new LegacyMember("ollama","Ollama","IncludeOllama",s=>s.IncludeOllama,(s,v)=>s.IncludeOllama=v),
+            new LegacyMember("comfy","ComfyUI","IncludeComfy",s=>s.IncludeComfy,(s,v)=>s.IncludeComfy=v),
+            new LegacyMember("tailscale","Tailscale","IncludeTailscale",s=>s.IncludeTailscale,(s,v)=>s.IncludeTailscale=v)
+        };
+        internal static LegacyMember For(string key){return Dashboard.Single(m=>m.Key==key);}
+    }
+
     public class Workflows
     {
         internal static readonly string[] BuiltIns={"ollama","comfy","tavern","tailscale"};
@@ -140,8 +157,7 @@ namespace AIControlCenter
         internal string Revision;
         internal static Workflows Default(AppSettings legacy){
             var result=new Workflows();var first=new StartupPreset();
-            bool[] flags={legacy.IncludeOllama,legacy.IncludeComfy,legacy.IncludeTavern,legacy.IncludeTailscale};
-            first.Members.AddRange(BuiltIns.Where((key,i)=>flags[i]));
+            first.Members.AddRange(BuiltIns.Where(key=>LegacyMember.For(key).Included(legacy)));
             result.Presets.Add(first);result.ActiveId=result.DefaultId=first.Id;return result;
         }
         internal static Workflows ReadFile(string path){

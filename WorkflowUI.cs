@@ -48,7 +48,10 @@ namespace AIControlCenter
             try{
                 string selected=appList.SelectedItem==null?null:((RegisteredApp)appList.SelectedItem).Id;
                 presetPicker.Items.Clear();presetPicker.Items.AddRange(workflows.Presets.ToArray());presetPicker.SelectedItem=workflows.Active;
-                foreach(var entry in switches)entry.Value.Checked=workflows.Active.Members.Contains(entry.Key); settings.IncludeOllama=switches["ollama"].Checked;settings.IncludeTavern=switches["tavern"].Checked;settings.IncludeComfy=switches["comfy"].Checked;settings.IncludeTailscale=switches["tailscale"].Checked;
+                foreach(var member in LegacyMember.Dashboard){
+                    bool included=workflows.Active.Members.Contains(member.Key);
+                    switches[member.Key].Checked=included;member.Set(settings,included);
+                }
                 appList.Items.Clear();appList.Items.AddRange(workflows.Applications.ToArray());
                 if(appList.Items.Count>0)appList.SelectedItem=workflows.Applications.FirstOrDefault(a=>a.Id==selected)??workflows.Applications[0];
             }finally{binding=false;restoringSwitch=false;}

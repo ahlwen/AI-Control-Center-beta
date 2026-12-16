@@ -11,8 +11,6 @@ namespace AIControlCenter
     public partial class MainForm
     {
         readonly Dictionary<string,CheckBox> switches=new Dictionary<string,CheckBox>();
-        static readonly string[] serviceKeys={"tavern","ollama","comfy","tailscale"};
-        static readonly string[] preferenceNames={"IncludeTavern","IncludeOllama","IncludeComfy","IncludeTailscale"};
         bool restoringSwitch;
 
         // Update only dashboard fields: editing a switch does not commit pending edits in Settings.
@@ -24,12 +22,12 @@ namespace AIControlCenter
             var root=doc.DocumentElement;
             if(root==null || root.Name!="AppSettings") throw new IOException("Unrecognized settings file.");
             bool modified=false;
-            for(int i=0;i<serviceKeys.Length;i++)
+            foreach(var member in LegacyMember.Dashboard)
             {
-                var element=root[preferenceNames[i]];
-                if(element!=null && changed!=serviceKeys[i]) continue;
-                if(element==null){element=doc.CreateElement(preferenceNames[i]);root.AppendChild(element);}
-                element.InnerText=XmlConvert.ToString(switches[serviceKeys[i]].Checked);
+                var element=root[member.Element];
+                if(element!=null && changed!=member.Key) continue;
+                if(element==null){element=doc.CreateElement(member.Element);root.AppendChild(element);}
+                element.InnerText=XmlConvert.ToString(member.Included(settings));
                 modified=true;
             }
             if(!modified)return;
@@ -42,14 +40,12 @@ namespace AIControlCenter
         {
             var strip=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=false};
             strip.Controls.Add(new Label{Text="Include in preset Start All",AutoSize=true,Margin=new Padding(0,8,14,0)});
-            bool[] initial={settings.IncludeTavern,settings.IncludeOllama,settings.IncludeComfy,settings.IncludeTailscale};
-            string[] names={"SillyTavern","Ollama","ComfyUI","Tailscale"};
-            for(int i=0;i<serviceKeys.Length;i++)
+            foreach(var member in LegacyMember.Dashboard)
             {
-                string key=serviceKeys[i];
-                var box=new ArcaneToggle{Text=names[i],Appearance=Appearance.Normal,FlatStyle=FlatStyle.Flat,
-                    Checked=initial[i],TextAlign=ContentAlignment.MiddleCenter,Width=98,Height=30,Margin=new Padding(0,0,8,0),
-                    BackColor=Color.FromArgb(50,55,65),ForeColor=Color.White,AccessibleName="Include "+names[i]+" in Start All"};
+                string key=member.Key;
+                var box=new ArcaneToggle{Text=member.Name,Appearance=Appearance.Normal,FlatStyle=FlatStyle.Flat,
+                    Checked=member.Included(settings),TextAlign=ContentAlignment.MiddleCenter,Width=98,Height=30,Margin=new Padding(0,0,8,0),
+                    BackColor=Color.FromArgb(50,55,65),ForeColor=Color.White,AccessibleName="Include "+member.Name+" in Start All"};
                 box.FlatAppearance.CheckedBackColor=ArcaneTheme.Selection;
                 switches.Add(key,box);strip.Controls.Add(box);
                 box.CheckedChanged+=delegate {
@@ -57,10 +53,6 @@ namespace AIControlCenter
                     try
                     {
                         var next=workflows.Copy();next.Active.Members.Remove(key);if(box.Checked)next.Active.Members.Add(key);SaveWorkflows(next);
-                        settings.IncludeTavern=switches["tavern"].Checked;
-                        settings.IncludeOllama=switches["ollama"].Checked;
-                        settings.IncludeComfy=switches["comfy"].Checked;
-                        settings.IncludeTailscale=switches["tailscale"].Checked;
                     }
                     catch(Exception ex)
                     {

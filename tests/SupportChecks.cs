@@ -175,6 +175,28 @@ class SupportChecks {
     }
     static void MigrationCases(string root){
         string dir=Directory.CreateDirectory(PathIn(root,"legacy")).FullName;
+        string historical=PathIn(dir,"historical.xml");
+        for(int mask=0;mask<16;mask++){
+            var expected=new List<string>();
+            var xml=new StringBuilder("<AppSettings><IncludeFuture>true</IncludeFuture>");
+            foreach(var item in new[]{new{Key="ollama",Tag="IncludeOllama",Bit=1},new{Key="comfy",Tag="IncludeComfy",Bit=2},
+                new{Key="tavern",Tag="IncludeTavern",Bit=4},new{Key="tailscale",Tag="IncludeTailscale",Bit=8}}){
+                bool included=(mask&item.Bit)!=0;
+                if(included)expected.Add(item.Key);
+                xml.Append("<"+item.Tag+">"+(included?"true":"false")+"</"+item.Tag+">");
+            }
+            File.WriteAllText(historical,xml.Append("</AppSettings>").ToString());
+            var legacy=AppSettings.ReadFile(historical);
+            var imported=Workflows.Default(legacy);
+            Array.Reverse(imported.ServiceTabs);
+            var mirror=new AppSettings();
+            foreach(var member in LegacyMember.Dashboard)member.Set(mirror,imported.Active.Members.Contains(member.Key));
+            Check(imported.Active.Members.SequenceEqual(expected) && Workflows.Default(mirror).Active.Members.SequenceEqual(expected),
+                "legacy membership independent of tab order "+mask);
+        }
+        File.WriteAllText(historical,"<AppSettings><IncludeOllama>invalid</IncludeOllama></AppSettings>");
+        try{AppSettings.ReadFile(historical);throw new Exception("Malformed flag accepted");}
+        catch(InvalidDataException){Check(File.ReadAllText(historical).Contains("invalid"),"malformed legacy flag preserved for recovery");}
         string cfg=PathIn(dir,"settings.xml"),wf=PathIn(dir,"workflows.xml");
         File.WriteAllText(cfg,"<AppSettings><IncludeTavern>false</IncludeTavern><IncludeComfy>true</IncludeComfy>"+
             "<AutoStartOllama>true</AutoStartOllama></AppSettings>");

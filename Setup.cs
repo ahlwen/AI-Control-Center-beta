@@ -11,8 +11,6 @@ namespace AIControlCenter
 {
     internal sealed class Setup:Form
     {
-        static readonly string[] keys={"tavern","ollama","comfy","tailscale"};
-        static readonly string[] names={"SillyTavern","Ollama","ComfyUI","Tailscale"};
         readonly TabControl pages=new ArcaneTabControl{Dock=DockStyle.Fill};
         readonly Label feedback=new Label{Dock=DockStyle.Fill,AutoEllipsis=true};
         readonly FlowLayoutPanel tools=new FlowLayoutPanel{Dock=DockStyle.Fill};
@@ -36,7 +34,7 @@ namespace AIControlCenter
             var deep=ButtonOf("Scan drive / folder…");deep.Click+=async delegate{using(var picker=new FolderBrowserDialog()){if(picker.ShowDialog(this)==DialogResult.OK)await Scan(picker.SelectedPath);}};tools.Controls.Add(deep);
             Style(cancelScan,"Cancel scan");cancelScan.Enabled=false;cancelScan.Click+=delegate{if(cancel!=null)cancel.Cancel();};tools.Controls.Add(cancelScan);
             layout.Controls.Add(tools,0,1);layout.Controls.Add(pages,0,2);layout.Controls.Add(feedback,0,3);
-            for(int i=0;i<keys.Length;i++)BuildPage(keys[i],names[i],fresh);
+            foreach(var member in LegacyMember.Dashboard)BuildPage(member.Key,member.Name,fresh);
             pages.SelectTab("tavern");
             var footer=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};
             Style(save,fresh?"Finish setup":"Save configuration");save.Click+=delegate{if(Collect())DialogResult=DialogResult.OK;};
@@ -55,7 +53,7 @@ namespace AIControlCenter
             var f=fields[key]=new Dictionary<string,Control>();
             Action<string,string,bool> check=(id,label,on)=>{int row=grid.RowCount++;var c=new CheckBox{Text=label,Checked=on,AutoSize=true};f[id]=c;grid.Controls.Add(c,0,row);grid.SetColumnSpan(c,3);};
             check("manage","Manage "+name,!fresh && draft.Managed(key));
-            check("include","Include in Start All",key=="tavern"?draft.IncludeTavern:key=="ollama"?draft.IncludeOllama:key=="comfy"?draft.IncludeComfy:draft.IncludeTailscale);
+            check("include","Include in Start All",LegacyMember.For(key).Included(draft));
             Action<string,string,string,int> field=(id,label,value,kind)=>{
                 int row=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));grid.Controls.Add(new Label{Text=label,AutoSize=true,Anchor=AnchorStyles.Left},0,row);
                 var t=new ArcaneTextBox{Text=value??"",Dock=DockStyle.Fill,BackColor=Color.FromArgb(17,20,25),ForeColor=Color.White};f[id]=t;grid.Controls.Add(t,1,row);
@@ -76,15 +74,17 @@ namespace AIControlCenter
         }
         internal bool Collect(){
             var ports=new HashSet<int>();
-            foreach(string k in keys){
+            foreach(var member in LegacyMember.Dashboard){
+                string k=member.Key;
                 var f=fields[k];Func<string,string> get=id=>f[id].Text.Trim();bool managed=((CheckBox)f["manage"]).Checked, include=((CheckBox)f["include"]).Checked;
                 string root=get("root"),exe=get("exe"),work=get("work"),args=get("args");int port=0;
                 if(k!="tailscale" && (!int.TryParse(get("port"),out port)||port<1||port>65535||(managed&&!ports.Add(port))))return Invalid(k,"Enter a unique port between 1 and 65535.");
+                member.Set(draft,include);
                 switch(k){
-                    case "tavern":draft.ManageTavern=managed;draft.IncludeTavern=include;draft.TavernDirectory=root;draft.TavernStartup=exe;draft.TavernWork=work;draft.TavernArgs=args;draft.TavernPort=port;break;
-                    case "ollama":draft.ManageOllama=managed;draft.IncludeOllama=include;draft.OllamaDirectory=root;draft.OllamaExe=exe;draft.OllamaWork=work;draft.OllamaArgs=args;draft.OllamaPort=port;break;
-                    case "comfy":draft.ManageComfy=managed;draft.IncludeComfy=include;draft.ComfyDirectory=root;draft.PythonPath=exe;draft.ComfyWork=work;draft.ComfyArgs=args;draft.ComfyPort=port;break;
-                    default:draft.ManageVpn=managed;draft.IncludeTailscale=include;draft.VpnDirectory=root;draft.VpnCli=exe;draft.VpnTray=get("tray");draft.VpnWork=work;draft.VpnTrayArgs=args;break;
+                    case "tavern":draft.ManageTavern=managed;draft.TavernDirectory=root;draft.TavernStartup=exe;draft.TavernWork=work;draft.TavernArgs=args;draft.TavernPort=port;break;
+                    case "ollama":draft.ManageOllama=managed;draft.OllamaDirectory=root;draft.OllamaExe=exe;draft.OllamaWork=work;draft.OllamaArgs=args;draft.OllamaPort=port;break;
+                    case "comfy":draft.ManageComfy=managed;draft.ComfyDirectory=root;draft.PythonPath=exe;draft.ComfyWork=work;draft.ComfyArgs=args;draft.ComfyPort=port;break;
+                    default:draft.ManageVpn=managed;draft.VpnDirectory=root;draft.VpnCli=exe;draft.VpnTray=get("tray");draft.VpnWork=work;draft.VpnTrayArgs=args;break;
                 }
                 if(managed){
                     string issue=draft.Problem(k);
@@ -115,10 +115,11 @@ namespace AIControlCenter
                 using(var dialog=new Form{Icon=Branding.ApplicationIcon,Text="Choose installations to apply",StartPosition=FormStartPosition.CenterParent,Size=new Size(840,310),BackColor=BackColor,ForeColor=ForeColor}){
                     var grid=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=6,Padding=new Padding(12)};grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,115));grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));dialog.Controls.Add(grid);
                     var choices=new List<ComboBox>();
-                    for(int i=0;i<keys.Length;i++){
+                    foreach(var member in LegacyMember.Dashboard){
+                        int i=choices.Count;
                         var box=new ArcaneComboBox{Dock=DockStyle.Fill,DropDownStyle=ComboBoxStyle.DropDownList,DropDownWidth=750};
-                        box.Items.Add("Keep current configuration");foreach(var hit in result.Where(c=>c.Key==keys[i]))box.Items.Add(hit);
-                        box.SelectedIndex=0;grid.Controls.Add(new Label{Text=names[i],AutoSize=true},0,i);grid.Controls.Add(box,1,i);choices.Add(box);
+                        box.Items.Add("Keep current configuration");foreach(var hit in result.Where(c=>c.Key==member.Key))box.Items.Add(hit);
+                        box.SelectedIndex=0;grid.Controls.Add(new Label{Text=member.Name,AutoSize=true},0,i);grid.Controls.Add(box,1,i);choices.Add(box);
                     }
                     var apply=ButtonOf("Use selected paths");apply.DialogResult=DialogResult.OK;grid.Controls.Add(apply,1,4);
                     ArcaneTheme.Apply(dialog);
