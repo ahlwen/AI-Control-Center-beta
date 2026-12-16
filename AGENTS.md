@@ -1,5 +1,11 @@
 # AI Control Center development guide
 
+## Source ownership
+
+The root `AIControlCenter.csproj`, root C# files, `tests/`, and root build scripts own the current Windows application. The nested `AI-Control-Center/` directory is a historical v1.9.0 snapshot. Keep it out of production project discovery, packaging and test searches. Its assembly metadata identifies 1.9.0 and its build script uses its own sources. The root project and build script select explicit root inputs. The Windows workflow builds that project, and Package-Public.ps1 reads only root publish output, distribution files and LICENSE.
+
+Retain the snapshot at its existing path. SECURITY-AUDIT.md refers to that historical directory for earlier tagged sources. External links and downstream consumers cannot be ruled out. Do not run the older executable against an active profile.
+
 ## Build and test
 
 Use 64-bit Windows PowerShell from the repository root with the .NET Framework x64 compiler. Put Node.js and Git on PATH for the fixtures.
