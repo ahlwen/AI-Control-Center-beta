@@ -84,6 +84,8 @@ namespace AIControlCenter
             public int ConfigGeneration;
             public ProbeOutcome? LastProbe;
             public bool Free, Verified;
+            public bool CanStart { get { return Free && !LauncherAlive(this); } }
+            public string Outcome="";
             public string Error = "";
             public TextBox Log;
             public Label StatusLabel;
@@ -309,7 +311,12 @@ namespace AIControlCenter
             }
         }
         void SetState(Service s,State state,string detail)
-        { s.Status=state;if(s.StatusLabel!=null){s.StatusLabel.Text=Caption(state);s.StatusLabel.ForeColor=ArcaneTheme.Status(s.StatusLabel.Text);s.StatusLabel.AccessibleDescription=detail;}if(s.Detail!=null)s.Detail.Text="127.0.0.1:"+s.Port+(String.IsNullOrEmpty(detail)?"":"   •   "+detail); }
+        {
+            s.Status=state;
+            s.Outcome="127.0.0.1:"+s.Port+(String.IsNullOrEmpty(detail)?"":"   •   "+detail);
+            if(s.StatusLabel!=null){s.StatusLabel.Text=Caption(state);s.StatusLabel.ForeColor=ArcaneTheme.Status(s.StatusLabel.Text);s.StatusLabel.AccessibleDescription=detail;}
+            if(s.Detail!=null)s.Detail.Text=s.Outcome;
+        }
         volatile bool releasing;
         bool WindowClosed { get { return releasing || Disposing || IsDisposed; } }
         protected override void Dispose(bool disposing){

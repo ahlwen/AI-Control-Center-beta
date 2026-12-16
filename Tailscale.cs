@@ -105,7 +105,7 @@ namespace AIControlCenter
             if(vpnIndicator.Text!=state)events.Record(Area.Tailscale,state=="Unknown"?Decision.IdentityUncertain:Decision.StateChanged,true);
             vpnIndicator.Text=state;
             vpnIndicator.ForeColor=ArcaneTheme.Status(state);
-            vpnDetail.Text="Desktop: "+trayState+"   |   Service: "+serviceState+"   |   "+detail;
+            vpnDetail.Text=vpnOutcome="Desktop: "+trayState+"   |   Service: "+serviceState+"   |   "+detail;
             string line=state=="Connected"?"Online | VPN connected.":state+" | "+detail;
             if(line!=lastVpnLine){VpnLine(line);lastVpnLine=line;}
         }
@@ -141,11 +141,14 @@ namespace AIControlCenter
             catch(OperationCanceledException){throw;}catch(Exception ex){token.ThrowIfCancellationRequested();vpn=new VpnStatus();events.Record(Area.Tailscale,Decision.TransportFailure,false);VpnDisplay("Unknown","VPN status unavailable. "+Diagnostic(ex.Message));}
         }
         bool VpnIdle { get {return pendingChange==null || pendingChange.IsCompleted;} }
+        string vpnOutcome="";
+        bool CanConnectVpn {get{return VpnIdle && (vpn.BackendState=="Stopped" || serviceState=="Stopped" || (vpn.BackendState==null && trayState=="Closed"));}}
+        bool CanDisconnectVpn {get{return VpnIdle && vpn.BackendState=="Running";}}
         void VpnControls(bool enabled)
         {
             launchVpn.Enabled=enabled && desktopPath!=null;
-            vpnStart.Enabled=enabled && VpnIdle && (vpn.BackendState=="Stopped" || serviceState=="Stopped" || (vpn.BackendState==null && trayState=="Closed"));
-            vpnStop.Enabled=enabled && VpnIdle && vpn.BackendState=="Running";
+            vpnStart.Enabled=enabled && CanConnectVpn;
+            vpnStop.Enabled=enabled && CanDisconnectVpn;
             copyRemote.Enabled=enabled && vpn.IPv4!=null;
         }
         internal string RemoteUrl()

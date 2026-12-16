@@ -210,16 +210,18 @@ namespace AIControlCenter
             bool enabled=initialized && !busy && !exitRequested;
             foreach(Service s in services.Values)
             {
-                s.Start.Enabled=enabled && s.Free && !LauncherAlive(s);
+                s.Start.Enabled=enabled && s.CanStart;
                 s.Stop.Enabled=enabled && s.Verified;
-                s.Restart.Enabled=s.Stop.Enabled;
+                s.Restart.Enabled=enabled && s.Verified;
             }
             VpnControls(enabled);
             foreach(var box in switches.Values) box.Enabled=enabled;
             presetPicker.Enabled=presetTools.Enabled=enabled;UpdateAppControls();allStart.Text="Start All ("+workflows.Active.Members.Count+")";
-            allStart.Enabled=(enabled && workflows.Applications.Any(a=>workflows.Active.Members.Contains(a.Id) && Runtime(a).CanStart)) || (switches["tailscale"].Checked && vpnStart.Enabled) || services.Values.Any(s=>switches[s.Key].Checked && s.Start.Enabled);
+            var members=workflows.Active.Members;
+            allStart.Enabled=enabled && (workflows.Applications.Any(a=>members.Contains(a.Id) && Runtime(a).CanStart) ||
+                (members.Contains("tailscale") && CanConnectVpn) || services.Values.Any(s=>members.Contains(s.Key) && s.CanStart));
             if(presetCancel!=null){allStart.Text="Cancel startup";allStart.Enabled=!presetCancel.IsCancellationRequested;}
-            allStop.Enabled=(enabled && customStates.Values.Any(s=>s.CanClose)) || vpnStop.Enabled || services.Values.Any(s=>s.Stop.Enabled);
+            allStop.Enabled=enabled && (customStates.Values.Any(s=>s.CanClose) || CanDisconnectVpn || services.Values.Any(s=>s.Verified));
             EnableSettings(settingsPage,enabled);
             if(serviceUpdateActions!=null)serviceUpdateActions.Enabled=enabled;
         }
@@ -285,19 +287,19 @@ namespace AIControlCenter
             }
             var a=workflows.Applications.First(x=>x.Id==id);
             await ObserveCustomCore(a,token,true);
-            var state=Runtime(a);if(state.Status=="Unknown" || state.Status=="Port Conflict")throw new GateFailure(state.Evidence);return state.CurrentReady?null:state.Status+" "+state.Evidence;
+            var state=Runtime(a);if(state.ObservationFailed)throw new GateFailure(state.Evidence);return state.CurrentReady?null:state.Status+" "+state.Evidence;
         }
         async Task<string> StartPresetMember(string id,bool rules,CancellationToken token){
             if(services.ContainsKey(id)){
                 var s=services[id];await StartServiceCore(s,token);
-                return s.Status==State.Ready && s.StartupFailure==null?null:s.Detail.Text;
+                return s.Status==State.Ready && s.StartupFailure==null?null:s.Outcome;
             }
             if(id=="tailscale")return settings.ManageVpn && await ChangeVpnCore(true,token)?null:"VPN connection unavailable.";
             var a=workflows.Applications.First(x=>x.Id==id);var state=Runtime(a);var before=state.Owned;
             await StartCustomCore(a,token,rules);
             if(a.Delay>0 && before!=state.Owned)await Task.Delay(a.Delay*1000,token);
             if(state.Failure!="")return state.Failure;
-            if(state.Status=="Unknown" || state.Status=="Port Conflict")return state.Evidence;
+            if(state.ObservationFailed)return state.Evidence;
             return state.CurrentReady || state.Sent || state.Requested.HasValue?null:state.Status;
         }
         async Task RunPreset(){
@@ -547,7 +549,7 @@ namespace AIControlCenter
             }
             if(failures!="" && !ConfirmDisconnectAfterFailure(failures))return;
             if(!await DisconnectAfterStop())
-                ReportStopFailure("Tailscale disconnect could not be confirmed. "+vpnDetail.Text);
+                ReportStopFailure("Tailscale disconnect could not be confirmed. "+vpnOutcome);
         }
 
         internal virtual async Task<string> StopMember(string id)
@@ -555,7 +557,7 @@ namespace AIControlCenter
             Service service;
             if(services.TryGetValue(id,out service)){
                 if(await StopService(service))return null;
-                return service.Detail.Text;
+                return service.Outcome;
             }
             var app=workflows.Applications.First(a=>a.Id==id);
             if(await CloseCustom(app))return null;

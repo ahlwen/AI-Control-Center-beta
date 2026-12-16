@@ -129,6 +129,31 @@ class ReliabilityChecks
             "unreadable staged pair preserves both working files and evidence");
     }
 
+    static void Presentation(string dir){
+        Directory.CreateDirectory(dir);
+        string path=Path.Combine(dir,"settings.xml");
+        var cfg=new AppSettings{IncludeOllama=true,IncludeTavern=false,IncludeTailscale=false,IncludeComfy=false};
+        ProfileFiles.Setup(path,Path.Combine(dir,"workflows.xml"),cfg,Workflows.Default(cfg));
+        using(var form=new ProbeForm(path)){
+            var type=typeof(MainForm);
+            type.GetField("initialized",Hidden).SetValue(form,true);
+            object service=form.Service("ollama");var t=service.GetType();
+            var switches=(IDictionary)type.GetField("switches",Hidden).GetValue(form);
+            type.GetField("restoringSwitch",Hidden).SetValue(form,true);
+            ((CheckBox)switches["ollama"]).Checked=false;
+            type.GetField("restoringSwitch",Hidden).SetValue(form,false);
+            ((TabControl)type.GetField("tabs",Hidden).GetValue(form)).Enabled=false;
+            t.GetField("Free").SetValue(service,true);
+            var refresh=type.GetMethod("ControlsForState",Hidden);refresh.Invoke(form,null);
+            Check(((Button)type.GetField("allStart",Hidden).GetValue(form)).Enabled,"start uses preset membership despite stale toggle and disabled page");
+            t.GetField("Free").SetValue(service,false);t.GetField("Verified").SetValue(service,true);
+            refresh.Invoke(form,null);
+            Check(((Button)type.GetField("allStop",Hidden).GetValue(form)).Enabled,"stop eligibility independent of page state");
+            type.GetMethod("SetState",Hidden).Invoke(form,new object[]{service,t.GetField("Status").GetValue(service),"verified reason"});
+            ((Label)t.GetField("Detail").GetValue(service)).Text="cosmetic";
+            Check(((string)t.GetField("Outcome").GetValue(service)).Contains("verified reason"),"service outcome independent of caption");
+        }
+    }
     static void Lifetime(string dir){
         Directory.CreateDirectory(dir);
         string path=Path.Combine(dir,"settings.xml");
@@ -516,6 +541,7 @@ class ReliabilityChecks
     [STAThread] static int Main(string[] args){
         if(args.Length==1 && (args[0]=="serve" || args[0]=="list")){File.WriteAllText(args[0]+".entered","");Thread.Sleep(120000);return 0;}
         try{Config(Directory.CreateDirectory(Path.Combine(args[0],"config")).FullName);
+            Presentation(Path.Combine(args[0],"presentation"));
             Lifetime(Path.Combine(args[0],"lifetime"));
             StartupCheck(Path.Combine(args[0],"startup"));HttpChecks(Path.Combine(args[0],"startup","settings.xml"));
             IdentityChecks(Path.Combine(args[0],"process"),args[1]);

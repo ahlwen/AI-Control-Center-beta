@@ -16,7 +16,7 @@ namespace AIControlCenter
             internal long? Requested;
             internal bool Sent, CanStart, CanClose;
             internal string Status="Checking", Failure="", Evidence="";
-            internal bool CurrentReady,PreviouslyRunning,CloseRequested;
+            internal bool ObservationFailed,CurrentReady,PreviouslyRunning,CloseRequested;
             internal string LastExit="";
             internal readonly HealthHistory History=new HealthHistory();
         }
@@ -45,7 +45,7 @@ namespace AIControlCenter
         Task ObserveCustom(RegisteredApp app){return ObserveCustomCore(app,System.Threading.CancellationToken.None);}
         async Task ObserveCustomCore(RegisteredApp app,System.Threading.CancellationToken token,bool requireDetection=false)
         {
-            var state=Runtime(app);state.CanStart=state.CanClose=state.CurrentReady=false;state.Evidence="";
+            var state=Runtime(app);state.ObservationFailed=state.CanStart=state.CanClose=state.CurrentReady=false;state.Evidence="";
             try{
                 bool owned=Alive(state.Owned);
                 if(!owned && state.Owned!=null){
@@ -98,7 +98,7 @@ namespace AIControlCenter
                     state.Requested=null;state.Failure="Startup timed out or launcher exited.";
                 }
                 state.Status=state.Failure==""?"Stopped":"Error: "+state.Failure;state.CanStart=true;state.Evidence=state.LastExit;
-            }catch(OperationCanceledException){throw;}catch(Exception ex){token.ThrowIfCancellationRequested();state.History.Reset();state.Status=ex.Message=="Port belongs to another program." || ex.Message=="Ambiguous port owner."?"Port Conflict":"Unknown";state.Evidence="Cannot verify the configured process or endpoint.";}
+            }catch(OperationCanceledException){throw;}catch(Exception ex){token.ThrowIfCancellationRequested();state.History.Reset();state.ObservationFailed=true;state.Status=ex.Message=="Port belongs to another program." || ex.Message=="Ambiguous port owner."?"Port Conflict":"Unknown";state.Evidence="Cannot verify the configured process or endpoint.";}
         }
         Task StartCustom(RegisteredApp app){return StartCustomCore(app,System.Threading.CancellationToken.None,false);}
         async Task StartCustomCore(RegisteredApp app,System.Threading.CancellationToken token,bool requireDetection){
