@@ -128,7 +128,8 @@ class UpdateChecks
         var release=Parse(json);
         Check(release.Version==target && release.body=="fixture notes","new stable release and notes");
         Check(Parse(json.Replace(tag,"v"+Installed.ToString(3)))==null && Parse(json.Replace(tag,"v1.7.99"))==null,"equal and older releases skipped");
-        Check(Parse(json.Replace(tag,"v1.13.0")).Version>Installed,"numeric minor version comparison");
+        var nextMinor=new Version(Installed.Major,Installed.Minor+1,0,0);
+        Check(Parse(json.Replace(tag,"v"+nextMinor.ToString(3))).Version==nextMinor,"numeric minor version comparison");
         Check(Parse(json.Replace("\"draft\":false","\"draft\":true"))==null && Parse(json.Replace("\"prerelease\":false","\"prerelease\":true"))==null,"draft and prerelease ignored");
         Reject(()=>Parse(json.Replace("github.com/","example.invalid/")),"untrusted asset URL");
         Reject(()=>Parse(json.Replace("sha256:","md5:")),"invalid API digest");
