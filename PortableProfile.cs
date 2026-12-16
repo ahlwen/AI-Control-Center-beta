@@ -143,7 +143,38 @@ namespace AIControlCenter {
             try{File.GetAttributes(path);return true;}catch(FileNotFoundException){return false;}catch(DirectoryNotFoundException){return false;}
         }
         internal static bool NeedsReview(string dir){return Present(Path.Combine(dir,Pending))||Present(Path.Combine(dir,"restore.active"));}
-        internal static void Finish(string dir,bool undo,Action afterTheme=null,PortableProfile approved=null){
+        internal static bool ValidArchive(string path){
+            if(!Present(path))return false;
+            PlainFile(path);
+            try{using(Read(path))return true;}
+            catch(InvalidDataException){return false;}
+            catch(IOException){return false;}
+        }
+        // A one-byte legacy marker proves only that promotion started. A completed
+        // marker binds both installed documents and the exact custom theme set.
+        static string Installed(string dir){
+            using(var p=Current(dir,true)){
+                return "complete\n"+p.Settings.Revision+"\n"+p.Plan.Revision+"\n"+
+                    String.Join("\n",p.Themes().Select(n=>n+" "+ProfileFiles.Revision(Path.Combine(p.Folder,n))));
+            }
+        }
+        internal static bool Completed(string dir){
+            string path=Path.Combine(dir,"restore.active");
+            PlainFile(path);
+            long length=new FileInfo(path).Length;
+            if(length<2 || length>8192)return false;
+            try{return File.ReadAllText(path)==Installed(dir);}
+            catch(InvalidDataException){return false;}
+            catch(IOException){return false;}
+        }
+        internal static void KeepInstalled(string dir){
+            using(ProfileFiles.Enter(Path.Combine(dir,"settings.xml"))){
+                if(!Completed(dir))throw new IOException("The installed profile changed during review.");
+                File.Delete(Path.Combine(dir,Pending));
+                File.Delete(Path.Combine(dir,"restore.active"));
+            }
+        }
+        internal static void Finish(string dir,bool undo,Action afterTheme=null,PortableProfile approved=null,Action<string> checkpoint=null){
             string active=Path.Combine(dir,"restore.active"),pending=Path.Combine(dir,Pending),previous=Path.Combine(dir,Previous);
             PlainFile(dir);
             foreach(string name in new[]{Pending,Previous,"restore.active","settings.xml","workflows.xml","profile.lock"}){string path=Path.Combine(dir,name);if(File.Exists(path))PlainFile(path);}
@@ -160,8 +191,13 @@ namespace AIControlCenter {
                     using(var current=Current(dir,true))current.Write(previous);
                     using(var f=new FileStream(active,FileMode.CreateNew,FileAccess.Write,FileShare.None)){f.WriteByte(1);f.Flush(true);}
                 }
+                if(checkpoint!=null)checkpoint("active");
                 using(var loaded=approved==null?Read(undo?previous:pending):null){
                     var data=approved??loaded;
+                    // Invalidate an earlier completion before retry or undo changes live files.
+                    using(var marker=new FileStream(active,FileMode.Truncate,FileAccess.Write,FileShare.None)){
+                        marker.WriteByte(1);marker.Flush(true);
+                    }
                     string themes=Directory.CreateDirectory(Path.Combine(dir,"themes")).FullName;PlainFile(themes);
                     var wanted=new HashSet<string>(data.Themes(),StringComparer.OrdinalIgnoreCase);
                     foreach(string name in wanted){
@@ -175,10 +211,19 @@ namespace AIControlCenter {
                     }
                     if(afterTheme!=null)afterTheme();
                     ProfileFiles.RestoreDocument(Path.Combine(dir,"workflows.xml"),data.Plan,true);
+                    if(checkpoint!=null)checkpoint("workflows");
                     ProfileFiles.RestoreDocument(Path.Combine(dir,"settings.xml"),data.Settings,false);
                 }
                 // Keep the gate active across both promotions, including any failed cleanup.
-                File.Delete(pending);File.Delete(active);
+                if(checkpoint!=null)checkpoint("settings");
+                byte[] stamp=Encoding.ASCII.GetBytes(Installed(dir));
+                using(var marker=new FileStream(active,FileMode.Truncate,FileAccess.Write,FileShare.None)){
+                    marker.Write(stamp,0,stamp.Length);marker.Flush(true);
+                }
+                if(checkpoint!=null)checkpoint("stamped");
+                File.Delete(pending);
+                if(checkpoint!=null)checkpoint("cleanup");
+                File.Delete(active);
             }
         }
     }

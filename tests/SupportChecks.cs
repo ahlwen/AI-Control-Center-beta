@@ -63,7 +63,7 @@ class SupportChecks {
         Check(!MainForm.RestoreGate(dest,false,_=>DialogResult.Cancel,out reviewed) && old==ProfileFiles.Revision(dest),"cancel before apply performs no live write");
         Reject(()=>PortableProfile.Finish(b,false,()=>{throw new IOException("simulated interruption");}),"interrupt after theme promotion");
         Check(PortableProfile.NeedsReview(b)&&File.Exists(PathIn(b,PortableProfile.Previous)),"interrupted restore keeps gate and complete rollback copy");
-        Check(MainForm.RestoreGate(dest,false,partial=>partial?DialogResult.No:DialogResult.Cancel,out reviewed) && reviewed,"previous profile can be recovered before monitoring");
+        Check(MainForm.RestoreGate(dest,false,mode=>mode==MainForm.RestoreChoice.Retry?DialogResult.No:DialogResult.Cancel,out reviewed) && reviewed,"previous profile can be recovered before monitoring");
         Check(AppSettings.ReadFile(dest).SelectedTheme=="Daylight" && !File.Exists(PathIn(PathIn(b,"themes"),id+".acctheme")),"rollback removes incoming artwork and restores settings");
         File.Copy(full,PathIn(b,PortableProfile.Pending));
         Check(!MainForm.RestoreGate(dest,false,_=>DialogResult.Yes,out reviewed,p=>false) && old==ProfileFiles.Revision(dest),"declining actual staged paths leaves current profile active on disk");
@@ -144,8 +144,25 @@ class SupportChecks {
                 if(phase>=2)ProfileFiles.RestoreDocument(txnCfg,staged.Settings,false);
                 if(phase==3)File.Delete(PathIn(transaction,PortableProfile.Pending));
             }
-            Check(MainForm.RestoreGate(txnCfg,false,_=>DialogResult.No,out accepted) && accepted &&
+            Check(MainForm.RestoreGate(txnCfg,false,mode=>{if(phase==3 && mode!=MainForm.RestoreChoice.UndoOnly)throw new Exception("Broken retry offered");return DialogResult.No;},out accepted) && accepted &&
                 Workflows.ReadFile(txnWf).Applications[0].Id==priorId && AppSettings.ReadFile(txnCfg).SelectedTheme=="Daylight","rollback after simulated commit boundary "+phase);
+        }
+        foreach(string point in new[]{"active","workflows","settings","stamped","cleanup"}){
+            string tx=PathIn(root,"interrupt-"+point),cfg=Fixture(tx,"Daylight",false);
+            File.Copy(incoming,PathIn(tx,PortableProfile.Pending));
+            try{PortableProfile.Finish(tx,false,null,null,step=>{if(step==point)throw new OperationCanceledException();});
+                throw new Exception("Missed interruption "+point);}
+            catch(OperationCanceledException){}
+            string backup=ProfileFiles.Revision(PathIn(tx,PortableProfile.Previous));
+            bool done=point=="cleanup" || point=="stamped";
+            Check(!MainForm.RestoreGate(cfg,false,mode=>{
+                Check(mode==(done?MainForm.RestoreChoice.Keep:MainForm.RestoreChoice.Retry),"valid choices "+point);
+                return DialogResult.Cancel;
+            },out accepted) && !accepted && PortableProfile.NeedsReview(tx),"cancel preserves transaction "+point);
+            Check(MainForm.RestoreGate(cfg,false,_=>DialogResult.Yes,out accepted,p=>!done) && accepted &&
+                !PortableProfile.NeedsReview(tx) && AppSettings.ReadFile(cfg).AutoConnectTailscale &&
+                ProfileFiles.Revision(PathIn(tx,PortableProfile.Previous))==backup,"recover and pause startup "+point);
+            Check(MainForm.RestoreGate(cfg,false,_=>{throw new Exception("unexpected repeat");},out accepted) && !accepted,"second restart "+point);
         }
         string absent=PathIn(root,"no-theme");Fixture(absent,Guid.NewGuid().ToString("N"),false);
         Reject(()=>{using(PortableProfile.Current(absent,true)){};},"missing selected artwork package blocks incomplete full snapshot");

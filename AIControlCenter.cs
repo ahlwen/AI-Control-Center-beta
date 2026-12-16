@@ -318,6 +318,23 @@ namespace AIControlCenter
     }
     static class Program
     {
+        static DialogResult DecideRestore(MainForm.RestoreChoice mode){
+            if(mode==MainForm.RestoreChoice.UndoOnly || mode==MainForm.RestoreChoice.DiscardOnly){
+                string action=mode==MainForm.RestoreChoice.UndoOnly?
+                    "Restore the verified previous profile? This replaces the current files.":
+                    "Discard the unreadable staged backup and retain the local profile?";
+                return MessageBox.Show("The staged backup is missing or invalid. "+action+" Cancel exits without changes.",
+                    "Restore review",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)
+                    ==DialogResult.OK?DialogResult.No:DialogResult.Cancel;
+            }
+            string prompt=mode==MainForm.RestoreChoice.Keep?
+                "Restore finished but cleanup was interrupted. Yes keeps the verified installed profile. No restores the previous local profile.":
+                mode==MainForm.RestoreChoice.Retry?
+                "Restore was interrupted. Yes reviews the staged settings again. No restores the previous local profile.":
+                "Review the staged backup before applying it? No discards the pending restore.";
+            return MessageBox.Show(prompt+" Cancel exits without activating this profile.",
+                "Restore review",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button3);
+        }
         [STAThread] static int Main(string[] args)
         {
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
@@ -335,10 +352,7 @@ namespace AIControlCenter
                     bool reviewed;
                     string profile=config??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AIControlCenter","settings.xml");
                     bool restored;
-                    if(!MainForm.RestoreGate(profile,handshake,interrupted=>MessageBox.Show(interrupted?
-                        "Restore was interrupted. Yes reviews the staged settings again. No restores the previous local profile. Cancel exits without activating this profile.":
-                        "Review the staged backup before applying it? No discards the pending restore. Cancel exits without activating this profile.",
-                        "Restore review",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button3),out restored))return 1;
+                    if(!MainForm.RestoreGate(profile,handshake,DecideRestore,out restored))return 1;
                     if(!ProfileFiles.Review(profile,message=>!handshake && MessageBox.Show(message,"Configuration recovery",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)==DialogResult.OK,out reviewed))return 1;
                     using(var form=new MainForm(config)){
                         form.RecoveryReviewed=reviewed || restored;form.RecordReview(reviewed,restored);

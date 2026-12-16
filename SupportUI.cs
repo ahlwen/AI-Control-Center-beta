@@ -67,13 +67,23 @@ namespace AIControlCenter {
         readonly Stopwatch uptime=Stopwatch.StartNew();
         internal void RecordReview(bool recovered,bool restored){if(recovered||restored)events.Record(Area.Profile,restored?Decision.Restored:Decision.Recovered,true);}
         static Area Subject(string key){return key=="tavern"?Area.Tavern:key=="comfy"?Area.Comfy:key=="ollama"?Area.Ollama:Area.Custom;}
-        internal static bool RestoreGate(string profile,bool handshake,Func<bool,DialogResult> decide,out bool reviewed,Func<PortableProfile,bool> review=null,Func<string,bool> recover=null){
+        internal enum RestoreChoice { Review, Retry, Keep, UndoOnly, DiscardOnly }
+        internal static bool RestoreGate(string profile,bool handshake,Func<RestoreChoice,DialogResult> decide,out bool reviewed,Func<PortableProfile,bool> review=null,Func<string,bool> recover=null){
             reviewed=false;string dir=Path.GetDirectoryName(profile);
             if(!PortableProfile.NeedsReview(dir))return true;
             if(handshake)return false;
             bool partial=PortableProfile.Present(Path.Combine(dir,"restore.active"));
-            var choice=decide(partial);if(choice==DialogResult.Cancel)return false;
+            if(partial && !PortableProfile.ValidArchive(Path.Combine(dir,PortableProfile.Previous)))
+                throw new InvalidDataException("Restore paused. Recover previous-profile.accbackup from a trusted copy before continuing.");
+            bool complete=partial && PortableProfile.Completed(dir);
+            bool staged=!complete && PortableProfile.ValidArchive(Path.Combine(dir,PortableProfile.Pending));
+            var mode=complete?RestoreChoice.Keep:partial?(staged?RestoreChoice.Retry:RestoreChoice.UndoOnly):
+                (staged?RestoreChoice.Review:RestoreChoice.DiscardOnly);
+            var choice=decide(mode);
             if(choice==DialogResult.No)PortableProfile.Finish(dir,true);
+            else if(choice!=DialogResult.Yes)return false;
+            else if(complete)PortableProfile.KeepInstalled(dir);
+            else if(!staged)return false;
             else {
                 bool repaired;
                 if(!partial && !ProfileFiles.Review(profile,recover??(message=>MessageBox.Show(message,"Configuration recovery before restore",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.OK),out repaired,true))return false;
