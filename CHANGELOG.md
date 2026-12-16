@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.13.0 - Stability & Maintenance (Unreleased)
+
+- Apply Settings edits only after successful validation and saving. Allow launch-only registrations to be changed after exit and guard reset.
+- Report incomplete shutdowns and ask before disconnecting Tailscale after a failed stop. Use service observations and preset membership for control decisions.
+- Clarify Import / Restore Configuration, show monitoring and shutdown policies before restore and validate recovery choices after interruptions.
+- Bound maintenance commands and cancel background monitoring on exit. Batch service output and refresh custom wallpaper after resizing settles.
+- Preserve existing profile, portable backup and service tab formats.
+
 ## v1.12.0 - Customizable Service Tabs
 
 - Choose which service tabs appear and change their order in Settings > Manage Tabs. Apply changes immediately or restore the default layout.

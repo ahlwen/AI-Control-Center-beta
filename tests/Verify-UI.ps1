@@ -31,7 +31,7 @@ function Get-UtilityPage($caption){
 }
 function Pump { [Windows.Forms.Application]::DoEvents() }
 try{
-    if($form.Text -ne 'AI Control Center v1.12.1 - Stabilization (Unreleased)'){throw "Unexpected title: $($form.Text)"}
+    if($form.Text -ne 'AI Control Center v1.13.0 - Stability & Maintenance (Unreleased)'){throw "Unexpected title: $($form.Text)"}
     $form.Show();Pump
     $until=[DateTime]::Now.AddSeconds(3.5);while([DateTime]::Now -lt $until){Pump;Start-Sleep -Milliseconds 70}
     $tabs=$type.GetField('tabs',$hidden).GetValue($form)
