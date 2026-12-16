@@ -55,7 +55,7 @@ jobs:
           "CANDIDATE_TAG=v$($identity.Version.ToString(3))" >> $env:GITHUB_ENV
 
       - name: Measure isolated WinForms workloads
-        if: github.ref == 'refs/heads/feature/v1.13-audit-closure' || github.ref == 'refs/heads/feature/arcane-cycles-easter-egg'
+        if: github.ref == 'refs/heads/feature/v1.13-audit-closure' || github.ref == 'refs/heads/feature/arcane-cycles-easter-egg' || github.ref == 'refs/heads/release/v1.13.0'
         timeout-minutes: 5
         run: .\tests\Run-Benchmarks.ps1
 

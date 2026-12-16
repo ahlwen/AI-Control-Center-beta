@@ -1,4 +1,4 @@
-# AI Control Center v1.13.0 - Stability & Maintenance (Unreleased)
+# AI Control Center v1.13.0 — Stability & Maintenance
 
 Open Settings > Manage Tabs to show, hide or reorder service tabs. Register custom applications on the Applications page, then choose Add tab in Manage Tabs. Apply saves the layout immediately. Restore Default Layout brings back the four built-in service tabs.
 

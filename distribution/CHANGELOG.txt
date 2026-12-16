@@ -1,12 +1,14 @@
 # Changelog
 
-## v1.13.0 - Stability & Maintenance (Unreleased)
+## v1.13.0 — Stability & Maintenance
 
-- Apply Settings edits only after successful validation and saving. Allow launch-only registrations to be changed after exit and guard reset.
-- Report incomplete shutdowns and ask before disconnecting Tailscale after a failed stop. Use service observations and preset membership for control decisions.
-- Clarify Import / Restore Configuration, show monitoring and shutdown policies before restore and validate recovery choices after interruptions.
-- Bound maintenance commands and cancel background monitoring on exit. Batch service output and refresh custom wallpaper after resizing settles.
-- Preserve existing profile, portable backup and service tab formats.
+- Settings take effect after a successful save. Launch-only applications can be edited again after their launcher exits and the launch guard is reset.
+- Stop All identifies services that could not stop, even on hidden tabs. If any stop fails, you choose whether to disconnect Tailscale.
+- Background monitoring shuts down more reliably. Maintenance commands can time out or be cancelled.
+- Import / Restore Configuration previews monitoring, startup and shutdown choices. Recovery checks available copies after an interruption.
+- Service logs update in batches and custom wallpaper redraws after resizing settles.
+- Windows builds now share release checks, with expanded tests for backup archives, upgrades and rollback.
+- Existing profiles, backups, presets, applications, tab layouts and themes remain supported. No new runtime dependencies are required.
 
 ## v1.12.0 - Customizable Service Tabs
 

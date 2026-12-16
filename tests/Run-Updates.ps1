@@ -45,6 +45,7 @@ try{
     $settings=$asm.CreateInstance('AIControlCenter.AppSettings')
     $settings.ManageTavern=$false;$settings.ManageComfy=$false;$settings.ManageVpn=$false
     $settings.ManageOllama=$true;$settings.OllamaPort=$port;$settings.OllamaDirectory=$temp.FullName;$settings.OllamaExe=$info.FileName
+    $settings.SelectedTheme='1234567890abcdef1234567890abcdef'
     $settings.StopOnExit=$true;$settings.AutoStartOllama=$true
     $stream=[IO.File]::Create((Join-Path $previewDir settings.xml))
     try{[Xml.Serialization.XmlSerializer]::new($settings.GetType()).Serialize($stream,$settings)}finally{$stream.Dispose()}

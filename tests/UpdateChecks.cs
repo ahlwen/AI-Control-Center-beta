@@ -116,7 +116,26 @@ class UpdateChecks
         Reject(()=>UpdateInstall.RequireSpace(32*1024*1024),"insufficient disk space fixture");
         var install=new UpdateInstall(root);Directory.CreateDirectory(install.Stage);
         string config=Path.Combine(profile,"settings.xml");
+        string workflow=Path.Combine(profile,"workflows.xml");
+        var plan=Workflows.ReadFile(workflow);
+        var app=new RegisteredApp{Name="Profile fixture",Target=Path.Combine(root,"fixture.exe"),Mode=MonitorMode.LaunchOnly};
+        plan.Applications.Add(app);
+        plan.ServiceTabs[0].Visible=false;
+        plan.ServiceTabs=new[]{new ServiceTab{Id=app.Id}}.Concat(plan.ServiceTabs).ToArray();
+        plan.Save(workflow);
+        string themes=Directory.CreateDirectory(Path.Combine(profile,"themes")).FullName;
+        string theme=Path.Combine(themes,"1234567890abcdef1234567890abcdef.acctheme");
+        var custom=VisualTheme.Builtins[0].Copy();custom.Name="Profile fixture";
+        ThemeFiles.Write(theme,custom);
+        string themeHash=ReleaseFeed.FileHash(theme);
         string prefs=ReleaseFeed.FileHash(config),presets=ReleaseFeed.FileHash(Path.Combine(profile,"workflows.xml"));
+        Action<string> verifyProfile=stage=>{
+            var saved=Workflows.ReadFile(workflow);
+            Check(prefs==ReleaseFeed.FileHash(config) && presets==ReleaseFeed.FileHash(workflow) &&
+                themeHash==ReleaseFeed.FileHash(theme) && ThemeFiles.Read(theme).Name==custom.Name &&
+                saved.Applications.Single().Id==app.Id && saved.ServiceTabs[0].Id==app.Id &&
+                !saved.ServiceTabs[1].Visible,stage+" retains settings, preset, custom application, tab layout and theme");
+        };
         var dir=Path.Combine(root,"checks");Directory.CreateDirectory(dir);
         string source=package??Path.Combine(dir,"fixture.zip");
         if(package==null)MakePackage(source,newer,null);
@@ -171,6 +190,7 @@ class UpdateChecks
         finally{File.WriteAllBytes(config,fixtureSettings);}
         Check(old==ReleaseFeed.FileHash(install.Target),"previous executable restored byte for byte");
         if(package!=null)Check(install.Boot(true),"restored prior release acknowledges startup with the original profile");
+        verifyProfile("Rollback");
         install.Unpack(install.Package,release,candidate);
         File.WriteAllText(install.Journal,old+"\n"+ReleaseFeed.FileHash(candidate)+"\n");
         File.Replace(candidate,install.Target,install.Backup);install.Recover();
@@ -183,6 +203,7 @@ class UpdateChecks
             using(instance){try{if(String.Equals(instance.MainModule.FileName,install.Target,StringComparison.OrdinalIgnoreCase)){instance.Kill();instance.WaitForExit();}}catch(System.ComponentModel.Win32Exception){}}
         }
         Check(prefs==ReleaseFeed.FileHash(config) && presets==ReleaseFeed.FileHash(Path.Combine(profile,"workflows.xml")),"settings and presets preserved byte for byte");
+        verifyProfile("Upgrade");
         Reject(()=>install.Apply(release,candidate,()=>true),"install equal version refused");
         release.Version=new Version(1,7,0,0);Reject(()=>install.Apply(release,candidate,()=>true),"downgrade refused");
         foreach(var entry in new[]{"../escape","C:/escape","AIControlCenter.exe"}){
