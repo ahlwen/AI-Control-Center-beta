@@ -76,4 +76,20 @@ try{
         $pages.SelectedIndex=0;Pump;Snapshot $setup 'Setup'
     }finally{$setup.Dispose()}
     Write-Output 'PASS native WinForms startup, eight main tabs, four setup tabs, minimum-size resize and control captures'
-}finally{$form.Dispose()}
+}finally{
+    # The smoke test pumps messages manually. Drain asynchronous UI work before destroying handles.
+    $type.GetField('refreshTimer',$hidden).GetValue($form).Stop()
+    $deadline=[DateTime]::UtcNow.AddSeconds(30)
+    do {
+        Pump
+        $pending=$type.GetField('updating',$hidden).GetValue($form) -or
+            $type.GetField('gpuBusy',$hidden).GetValue($form) -or
+            $type.GetField('busy',$hidden).GetValue($form) -or
+            !$type.GetField('poll',$hidden).GetValue($form).IsCompleted
+        if($pending){Start-Sleep -Milliseconds 50}
+    } while($pending -and [DateTime]::UtcNow -lt $deadline)
+    if($pending){throw 'Background work did not finish before UI fixture cleanup.'}
+    $form.Hide()
+    Pump
+    $form.Dispose()
+}
