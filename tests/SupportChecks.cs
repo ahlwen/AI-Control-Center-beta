@@ -154,6 +154,25 @@ class SupportChecks {
         PadZip(full,invalid,64*1024*1024+1);
         ExpectInvalid(invalid,"Invalid backup size.");
     }
+    static void PreviewCases(){
+        var app=new RegisteredApp{Name="Editor",Target="editor.exe",AllowClose=true,Timeout=45,Delay=3};
+        var plan=Workflows.Default(new AppSettings());plan.Applications.Add(app);plan.Active.Members.Add(app.Id);
+        string preset=WorkflowEditor.PresetSummary(plan,plan.Active);
+        Check(preset.Contains("(default)") && preset.Contains("(active)") && preset.Contains("Editor") &&
+            preset.Contains("Tailscale") && !preset.Contains("ComfyUI"),"preview lists effective preset members");
+        string text=WorkflowEditor.MonitoringSummary(app);
+        Check(text.Contains("own window only") && text.Contains("45s") && text.Contains("3s"),"owned window policy and timing");
+        app.Target="script.cmd";app.Detect=false;
+        text=WorkflowEditor.MonitoringSummary(app);
+        Check(text.Contains("Launch only") && text.Contains("guard off") && text.Contains("unsupported"),"automatic script guard and close restrictions");
+        app.Mode=MonitorMode.Port;app.Port=5678;app.HealthPath="/private";app.AllowClose=false;
+        text=WorkflowEditor.MonitoringSummary(app);
+        Check(text.Contains("unverified") && text.Contains("5678") && text.Contains("HTTP") && !text.Contains("/private") &&
+            text.Contains("No close permission") && app.HealthPath=="/private","endpoint-only preview preserves settings");
+        app.Target="node.exe";app.AllowClose=true;app.Mode=MonitorMode.ProcessAndPort;
+        text=WorkflowEditor.MonitoringSummary(app);
+        Check(text.Contains("Process and port") && text.Contains("unsupported"),"shared runtime close restriction");
+    }
     static void MigrationCases(string root){
         string dir=Directory.CreateDirectory(PathIn(root,"legacy")).FullName;
         string cfg=PathIn(dir,"settings.xml"),wf=PathIn(dir,"workflows.xml");
@@ -293,6 +312,6 @@ class SupportChecks {
     }
     [STAThread] static int Main(string[] args){
         if(args.Length>0&&args[0]=="status"){File.WriteAllText(PathIn(AppDomain.CurrentDomain.BaseDirectory,"invoked"),"yes");return 1;}
-        try{Backups(args[0],args[1]);MigrationCases(args[0]);RecoveryCases(args[0]);Reports(args[0]);Console.WriteLine(count+" backup and diagnostics checks passed.");return 0;}catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+        try{Backups(args[0],args[1]);MigrationCases(args[0]);RecoveryCases(args[0]);Reports(args[0]);PreviewCases();Console.WriteLine(count+" backup and diagnostics checks passed.");return 0;}catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
     }
 }

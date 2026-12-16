@@ -10,6 +10,27 @@ using System.Windows.Forms;
 
 namespace AIControlCenter {
     internal sealed partial class WorkflowEditor {
+        static Label Summary(string text){
+            return new Label{Text=text,AutoSize=true,MaximumSize=new Size(345,0),UseMnemonic=false};
+        }
+        internal static string MonitoringSummary(RegisteredApp app){
+            string mode=app.LaunchOnly?"Launch only":app.Mode==MonitorMode.Port?"Port only (identity unverified)":
+                app.Mode==MonitorMode.ProcessAndPort?"Process and port":"Process";
+            if(app.UsesPort)mode+=" "+app.Port+(app.HealthPath==""?"":" with HTTP health check");
+            if(app.Mode==MonitorMode.Automatic)mode+=" (automatic)";
+            string control=app.LaunchOnly?"Launch guard":"Existing process detection";
+            string close=MainForm.SupportsOwnedClose(app)?"May close its own window only":
+                app.AllowClose?"Close requested but unsupported":"No close permission";
+            return mode+". "+control+(app.Detect?" on. ":" off. ")+close+". Preset delay "+app.Delay+"s."+
+                (app.LaunchOnly?"":" Startup timeout "+app.Timeout+"s.");
+        }
+        internal static string PresetSummary(Workflows plan,StartupPreset preset){
+            var names=new Dictionary<string,string>{{"tavern","SillyTavern"},{"comfy","ComfyUI"},{"ollama","Ollama"},{"tailscale","Tailscale"}};
+            foreach(var app in plan.Applications)names[app.Id]=app.Name;
+            return preset.Name+(preset.Id==plan.ActiveId?" (active)":"")+(preset.Id==plan.DefaultId?" (default)":"")+
+                " — "+(preset.Members.Count==0?"No members":String.Join(", ",preset.Members.Select(id=>names[id])))+
+                " · "+preset.Dependencies.Count+" rules";
+        }
         internal static bool ReviewProfile(IWin32Window owner,PortableProfile p,bool restore){
             using(var editor=new WorkflowEditor(restore?"Review restore":"Review portable backup")){
                 var edits=new List<Action>();
@@ -27,20 +48,55 @@ namespace AIControlCenter {
                     editor.Row(key,new Label{AutoSize=true,MaximumSize=new Size(350,0),Text=reason??"Configured paths found"},false);
                 }
                 strings("",p.Settings,new[]{"TavernDirectory","TavernStartup","TavernWork","TavernArgs","TavernHost","ComfyDirectory","PythonPath","ComfyWork","ComfyArgs","ComfyHost","OllamaDirectory","OllamaExe","OllamaWork","OllamaArgs","VpnDirectory","VpnCli","VpnWork","VpnTray","VpnTrayArgs"});
+                if(restore){
+                    editor.Row("Startup",Summary("Automatic starts and the Tailscale connection are paused for the first session. Later launches use the options below. Startup timeout "+p.Settings.StartupTimeoutSeconds+"s."),false);
+                    editor.Row("Closing",Summary((p.Settings.MinimizeToTray?"Close minimizes to tray. ":"Close exits. ")+
+                        "Shutdown timeout "+p.Settings.ShutdownTimeoutSeconds+"s. Stop and disconnect options apply on exit."),false);
+                    editor.Row("SillyTavern",Summary(p.Settings.OpenTavernWhenReady?"Open frontend when auto-start is ready.":"Do not open frontend after auto-start."),false);
+                }
                 foreach(string key in new[]{"ManageTavern","ManageComfy","ManageOllama","ManageVpn","AutoStartTavern","AutoStartComfy","AutoStartOllama","AutoConnectTailscale","DisconnectTailscaleOnExit","StopOnExit"}){
                     var field=typeof(AppSettings).GetField(key);var check=new CheckBox{Checked=(bool)field.GetValue(p.Settings)};
-                    editor.Row(key,check,false);edits.Add(()=>field.SetValue(p.Settings,check.Checked));
+                    string caption=key;
+                    if(restore){
+                        switch(key){
+                            case "ManageTavern":caption="Manage SillyTavern";break;
+                            case "ManageComfy":caption="Manage ComfyUI";break;
+                            case "ManageOllama":caption="Manage Ollama";break;
+                            case "ManageVpn":caption="Manage Tailscale";break;
+                            case "AutoStartTavern":caption="Auto-start SillyTavern";break;
+                            case "AutoStartComfy":caption="Auto-start ComfyUI";break;
+                            case "AutoStartOllama":caption="Auto-start Ollama";break;
+                            case "AutoConnectTailscale":caption="Auto-connect Tailscale";break;
+                            case "DisconnectTailscaleOnExit":caption="Disconnect Tailscale on exit";break;
+                            case "StopOnExit":caption="Stop managed servers on exit";break;
+                        }
+                    }
+                    editor.Row(caption,check,false);edits.Add(()=>field.SetValue(p.Settings,check.Checked));
                 }
                 foreach(var app in p.Plan.Applications){
                     var missing=new List<string>();if(!Safety.PlainLocal(app.Target))missing.Add("target");
                     if(!Safety.PlainLocal(app.WorkingDirectory))missing.Add("working directory");
                     if(app.ProcessPath!=""&&!Safety.PlainLocal(app.ProcessPath))missing.Add("process path");
                     editor.Row("Custom app",new Label{Text=app.Name+(missing.Count==0?"":" (missing or linked: "+String.Join(", ",missing)+")"),AutoSize=true},false);
-                    strings("",app,new[]{"Target","Directory","ProcessPath","Arguments","HealthPath"});
+                    if(!restore){strings("",app,new[]{"Target","Directory","ProcessPath","Arguments","HealthPath"});continue;}
+                    var preview=app.Copy();
+                    var summary=Summary(MonitoringSummary(preview));
+                    editor.Row("Monitoring",summary,false);
+                    foreach(string key in new[]{"Target","Directory","ProcessPath","Arguments","HealthPath"}){
+                        var field=typeof(RegisteredApp).GetField(key);
+                        var input=editor.Input(key,(string)field.GetValue(app),false);
+                        input.TextChanged+=delegate{
+                            field.SetValue(preview,input.Text);
+                            try{summary.Text=MonitoringSummary(preview);}
+                            catch(ArgumentException){summary.Text="Correct the application path to preview monitoring.";}
+                        };
+                        edits.Add(()=>field.SetValue(app,input.Text));
+                    }
                 }
                 editor.Row("More launch options",new Label{AutoSize=true,MaximumSize=new Size(350,0),Text="Service ports: "+p.Settings.TavernPort+" / "+p.Settings.ComfyPort+" / "+p.Settings.OllamaPort+". Review all paths before applying."},false);
                 editor.Row("Preferences",new Label{Text="Theme: "+p.Settings.SelectedTheme+" / Updates: "+p.Settings.UpdateMode,AutoSize=true},false);
-                foreach(var preset in p.Plan.Presets)editor.Row("Preset",new Label{AutoSize=true,Text=preset.Name+" ("+preset.Members.Count+" members, "+preset.Dependencies.Count+" rules)"},false);
+                if(restore)editor.Row("Start All",Summary("The active preset controls Start All. Membership is separate from automatic startup and tab visibility."),false);
+                foreach(var preset in p.Plan.Presets)editor.Row("Preset",restore?Summary(PresetSummary(p.Plan,preset)):new Label{AutoSize=true,Text=preset.Name+" ("+preset.Members.Count+" members, "+preset.Dependencies.Count+" rules)"},false);
                 editor.Commit(()=>{foreach(var change in edits)change();p.Plan.Validate();
                     if(restore && MessageBox.Show(editor,"Trust these program paths, arguments and monitoring settings on this PC? Applying replaces the saved profile and custom theme collection. Automatic startup is paused for the first session.",
                         "Apply reviewed configuration",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)

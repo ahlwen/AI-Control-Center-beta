@@ -29,6 +29,9 @@ namespace AIControlCenter
         static bool Alive(Process process){return process!=null && !process.HasExited;}
         static bool SamePath(string a,string b){return String.Equals(Path.GetFullPath(a),Path.GetFullPath(b),StringComparison.OrdinalIgnoreCase);}
         static bool SharedRuntime(string path){return new[]{"cmd","powershell","pwsh","python","pythonw","node","java","javaw","dotnet","wscript","cscript","explorer","conhost","rundll32"}.Contains(Path.GetFileNameWithoutExtension(path),StringComparer.OrdinalIgnoreCase);}
+        internal static bool SupportsOwnedClose(RegisteredApp app){
+            return app.AllowClose && !app.Script && !app.LaunchOnly && !SharedRuntime(app.Target);
+        }
         static bool OtherInstance(string path){
             if(String.IsNullOrEmpty(path))return false;
             bool match=false, uncertain=false;
@@ -51,7 +54,7 @@ namespace AIControlCenter
                     state.Owned.Dispose();state.Owned=null;state.CloseRequested=false;
                 }
                 if(owned)state.Owned.Refresh();
-                state.CanClose=owned && !app.Script && !app.LaunchOnly && app.AllowClose && !SharedRuntime(app.Target) && state.Owned.MainWindowHandle!=IntPtr.Zero;
+                state.CanClose=owned && SupportsOwnedClose(app) && state.Owned.MainWindowHandle!=IntPtr.Zero;
                 if(app.LaunchOnly){
                     state.Status=state.Failure!=""?"Error: "+state.Failure:state.Sent?"Launch sent (unmonitored)": "Launch only";
                     state.CanStart=!owned && (!app.Detect || !state.Sent);
