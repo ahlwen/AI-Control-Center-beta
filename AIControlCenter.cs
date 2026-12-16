@@ -134,7 +134,16 @@ namespace AIControlCenter
         {
             return File.Exists(settingsPath)?AppSettings.ReadFile(settingsPath):new AppSettings();
         }
-        void SaveSettings(){WriteSettings(settings);}
+        readonly List<Action<AppSettings>> pendingSettings=new List<Action<AppSettings>>();
+        internal void SaveSettings(){
+            // Start with current live preferences and setup paths, then collect the form edits.
+            var next=settings.Copy();
+            foreach(var collect in pendingSettings)collect(next);
+            Frontend.Address(next.TavernHost,next.TavernPort);
+            Frontend.Address(next.ComfyHost,next.ComfyPort);
+            WriteSettings(next);
+            settings=next;
+        }
         void WriteSettings(AppSettings snapshot)
         {
             if(settings.Revision!=snapshot.Revision)
@@ -228,33 +237,38 @@ namespace AIControlCenter
             int configRow=grid.RowCount++;grid.RowStyles.Add(new RowStyle(SizeType.Absolute,48));grid.Controls.Add(scan,0,configRow);grid.Controls.Add(configure,1,configRow);
             AddTabManagement(grid);
             AddSupport(grid);AddAppearance(grid);Section(grid,"Service and Connection Settings");
-            AddTextSetting(grid,"Ollama keep-alive",()=>settings.OllamaKeepAlive,v=>settings.OllamaKeepAlive=v);
-            AddTextSetting(grid,"SillyTavern frontend address",()=>settings.TavernHost,v=>settings.TavernHost=v);
-            AddTextSetting(grid,"ComfyUI frontend address",()=>settings.ComfyHost,v=>settings.ComfyHost=v);
-            AddCheckSetting(grid,"Open SillyTavern as a Chrome app",()=>settings.TavernAppMode,v=>settings.TavernAppMode=v);
-            AddCheckSetting(grid,"Open ComfyUI as a Chrome app",()=>settings.ComfyAppMode,v=>settings.ComfyAppMode=v);
+            AddTextSetting(grid,"Ollama keep-alive",()=>settings.OllamaKeepAlive,(draft,v)=>draft.OllamaKeepAlive=v);
+            AddTextSetting(grid,"SillyTavern frontend address",()=>settings.TavernHost,(draft,v)=>draft.TavernHost=v);
+            AddTextSetting(grid,"ComfyUI frontend address",()=>settings.ComfyHost,(draft,v)=>draft.ComfyHost=v);
+            AddCheckSetting(grid,"Open SillyTavern as a Chrome app",()=>settings.TavernAppMode,(draft,v)=>draft.TavernAppMode=v);
+            AddCheckSetting(grid,"Open ComfyUI as a Chrome app",()=>settings.ComfyAppMode,(draft,v)=>draft.ComfyAppMode=v);
             Section(grid,"Startup Behavior");
-            AddTextSetting(grid,"Startup timeout (seconds)",()=>settings.StartupTimeoutSeconds.ToString(),v=>settings.StartupTimeoutSeconds=ParseRange(v,120,5,900));
-            AddCheckSetting(grid,"Start Ollama with app",()=>settings.AutoStartOllama,v=>settings.AutoStartOllama=v);
-            AddCheckSetting(grid,"Start ComfyUI with app",()=>settings.AutoStartComfy,v=>settings.AutoStartComfy=v);
-            AddCheckSetting(grid,"Start SillyTavern with app",()=>settings.AutoStartTavern,v=>settings.AutoStartTavern=v);
-            AddCheckSetting(grid,"Open SillyTavern when ready",()=>settings.OpenTavernWhenReady,v=>settings.OpenTavernWhenReady=v);
-            AddCheckSetting(grid,"Connect Tailscale when Control Center opens",()=>settings.AutoConnectTailscale,v=>settings.AutoConnectTailscale=v);
+            AddTextSetting(grid,"Startup timeout (seconds)",()=>settings.StartupTimeoutSeconds.ToString(),(draft,v)=>draft.StartupTimeoutSeconds=ParseRange(v,5,900));
+            AddCheckSetting(grid,"Start Ollama with app",()=>settings.AutoStartOllama,(draft,v)=>draft.AutoStartOllama=v);
+            AddCheckSetting(grid,"Start ComfyUI with app",()=>settings.AutoStartComfy,(draft,v)=>draft.AutoStartComfy=v);
+            AddCheckSetting(grid,"Start SillyTavern with app",()=>settings.AutoStartTavern,(draft,v)=>draft.AutoStartTavern=v);
+            AddCheckSetting(grid,"Open SillyTavern when ready",()=>settings.OpenTavernWhenReady,(draft,v)=>draft.OpenTavernWhenReady=v);
+            AddCheckSetting(grid,"Connect Tailscale when Control Center opens",()=>settings.AutoConnectTailscale,(draft,v)=>draft.AutoConnectTailscale=v);
             Section(grid,"Shutdown and System Tray Behavior");
-            AddTextSetting(grid,"Shutdown timeout (seconds)",()=>settings.ShutdownTimeoutSeconds.ToString(),v=>settings.ShutdownTimeoutSeconds=ParseRange(v,20,2,300));
-            AddCheckSetting(grid,"Disconnect Tailscale when Control Center exits",()=>settings.DisconnectTailscaleOnExit,v=>settings.DisconnectTailscaleOnExit=v);
-            AddCheckSetting(grid,"Minimize to system tray",()=>settings.MinimizeToTray,v=>settings.MinimizeToTray=v);
-            AddCheckSetting(grid,"Stop managed servers on exit",()=>settings.StopOnExit,v=>settings.StopOnExit=v);
-            var save=MakeButton("Save Settings",ButtonRole.Secondary,130); save.Margin=new Padding(0,12,0,0); save.Click+=delegate { try { Frontend.Address(settings.TavernHost,settings.TavernPort); Frontend.Address(settings.ComfyHost,settings.ComfyPort); SaveSettings(); } catch(Exception ex){MessageBox.Show(this,ex.Message,Text);return;} ApplyServiceSettings(); MessageBox.Show("Settings saved.","AI Control Center",MessageBoxButtons.OK,MessageBoxIcon.Information); }; 
+            AddTextSetting(grid,"Shutdown timeout (seconds)",()=>settings.ShutdownTimeoutSeconds.ToString(),(draft,v)=>draft.ShutdownTimeoutSeconds=ParseRange(v,2,300));
+            AddCheckSetting(grid,"Disconnect Tailscale when Control Center exits",()=>settings.DisconnectTailscaleOnExit,(draft,v)=>draft.DisconnectTailscaleOnExit=v);
+            AddCheckSetting(grid,"Minimize to system tray",()=>settings.MinimizeToTray,(draft,v)=>draft.MinimizeToTray=v);
+            AddCheckSetting(grid,"Stop managed servers on exit",()=>settings.StopOnExit,(draft,v)=>draft.StopOnExit=v);
+            var save=MakeButton("Save Settings",ButtonRole.Secondary,130); save.Margin=new Padding(0,12,0,0); save.Click+=delegate { try { SaveSettings(); } catch(Exception ex){MessageBox.Show(this,ex.Message,Text);return;} ApplyServiceSettings(); MessageBox.Show("Settings saved.","AI Control Center",MessageBoxButtons.OK,MessageBoxIcon.Information); }; 
             var footer=new FlowLayoutPanel {Dock=DockStyle.Bottom,Height=50,Padding=new Padding(14,5,0,4)};
             save.Margin=Padding.Empty;footer.Controls.Add(save);page.Controls.Add(footer);footer.SendToBack();
         }
-        void AddTextSetting(TableLayoutPanel g,string label,Func<string> read,Action<string> write)
-        { int r=g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.Absolute,38)); var l=new Label { Text=label,AutoSize=true,Anchor=AnchorStyles.Left,TextAlign=ContentAlignment.MiddleLeft }; var t=new ArcaneTextBox { Text=read(),Width=label.EndsWith("address")?220:96,Anchor=AnchorStyles.Left,BackColor=Color.FromArgb(15,18,23),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle }; t.TextChanged+=delegate { write(t.Text); }; g.Controls.Add(l,0,r);g.Controls.Add(t,1,r); }
-        void AddCheckSetting(TableLayoutPanel g,string label,Func<bool> read,Action<bool> write)
-        { int r=g.RowCount++;g.RowStyles.Add(new RowStyle(SizeType.Absolute,34));var c=new CheckBox { Text=label,Checked=read(),AutoSize=true,ForeColor=ForeColor };c.CheckedChanged+=delegate { write(c.Checked); };g.Controls.Add(c,0,r);g.SetColumnSpan(c,2); }
+        void AddTextSetting(TableLayoutPanel g,string label,Func<string> read,Action<AppSettings,string> write)
+        { int r=g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.Absolute,38)); var l=new Label { Text=label,AutoSize=true,Anchor=AnchorStyles.Left,TextAlign=ContentAlignment.MiddleLeft }; var t=new ArcaneTextBox { Text=read(),Width=label.EndsWith("address")?220:96,Anchor=AnchorStyles.Left,BackColor=Color.FromArgb(15,18,23),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle }; t.Name=label; pendingSettings.Add(draft=>{if(t.Text!=read())write(draft,t.Text);}); g.Controls.Add(l,0,r);g.Controls.Add(t,1,r); }
+        void AddCheckSetting(TableLayoutPanel g,string label,Func<bool> read,Action<AppSettings,bool> write)
+        { int r=g.RowCount++;g.RowStyles.Add(new RowStyle(SizeType.Absolute,34));var c=new CheckBox { Text=label,Checked=read(),AutoSize=true,ForeColor=ForeColor };c.Name=label; pendingSettings.Add(draft=>{if(c.Checked!=read())write(draft,c.Checked);});g.Controls.Add(c,0,r);g.SetColumnSpan(c,2); }
         int ParsePort(string x,int d) { int n; return Int32.TryParse(x,out n)&&n>0&&n<65536?n:d; }
-        int ParseRange(string x,int d,int min,int max) { int n; return Int32.TryParse(x,out n)&&n>=min&&n<=max?n:d; }
+        int ParseRange(string x,int min,int max) {
+            int n;
+            if(!Int32.TryParse(x,out n) || n<min || n>max)
+                throw new ArgumentException("Enter a timeout between "+min+" and "+max+" seconds.");
+            return n;
+        }
         void ApplyServiceSettings()
         {
             CancelBackground();

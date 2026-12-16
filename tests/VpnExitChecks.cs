@@ -75,7 +75,7 @@ class VpnExitChecks {
     }
     static async Task ExitRoute(string dir,bool tray,bool dialogTest){
         string config=Path.Combine(dir,"settings.xml");
-        var settings=new AppSettings{ManageVpn=true,ManageTavern=false,ManageOllama=false,ManageComfy=false,IncludeTailscale=false,AutoConnectTailscale=false,DisconnectTailscaleOnExit=true,StopOnExit=false};
+        var settings=new AppSettings{MinimizeToTray=tray,ManageVpn=true,ManageTavern=false,ManageOllama=false,ManageComfy=false,IncludeTailscale=false,AutoConnectTailscale=false,DisconnectTailscaleOnExit=true,StopOnExit=false};
         using(var file=File.Create(config))new System.Xml.Serialization.XmlSerializer(typeof(AppSettings)).Serialize(file,settings);
         File.WriteAllText(Path.Combine(dir,"vpn.state"),"Stopped");
         if(dialogTest)File.WriteAllText(Path.Combine(dir,"vpn.state"),"NoState");
@@ -86,6 +86,13 @@ class VpnExitChecks {
                 form.ShowInTaskbar=false;form.Opacity=0;form.Show();
                 for(int i=0;i<120 && (!(bool)Field(form,"initialized") || (bool)Field(form,"busy"));i++)await Task.Delay(50);
                 if(!(bool)Field(form,"initialized") || (bool)Field(form,"busy"))throw new Exception("Startup did not finish");
+                // Rejected changes must not affect the actual close path below.
+                ((CheckBox)form.Controls.Find("Stop managed servers on exit",true).Single()).Checked=true;
+                ((CheckBox)form.Controls.Find("Minimize to system tray",true).Single()).Checked=!tray;
+                form.Controls.Find("SillyTavern frontend address",true).Single().Text="invalid/path";
+                try{form.SaveSettings();throw new Exception("Invalid settings saved");}catch(ArgumentException){}
+                if(cfg.StopOnExit || cfg.MinimizeToTray!=tray || AppSettings.ReadFile(config).StopOnExit)
+                    throw new Exception("Rejected changes reached shutdown");
                 if(tray){form.Close();if(form.Visible||form.IsDisposed)throw new Exception("Expected minimize to tray");}
                 if(tray && !form.IsDisposed && !(bool)Field(form,"exitRequested")){
                     var menu=((NotifyIcon)Field(form,"tray")).ContextMenuStrip;

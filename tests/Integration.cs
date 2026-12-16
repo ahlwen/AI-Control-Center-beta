@@ -209,8 +209,32 @@ partial class Integration
         }
     }
 
+    static void SettingsIsolation(){
+        string folder=Directory.CreateDirectory(Path.Combine(dir,"settings-isolation")).FullName;
+        string path=Path.Combine(folder,"settings.xml");
+        var initial=new AppSettings{StopOnExit=false,MinimizeToTray=false};
+        ProfileFiles.Setup(path,Path.Combine(folder,"workflows.xml"),initial,Workflows.Default(initial));
+        using(var window=new MainForm(path)){
+            Func<AppSettings> active=()=>(AppSettings)typeof(MainForm).GetField("settings",Hidden).GetValue(window);
+            ((CheckBox)window.Controls.Find("Stop managed servers on exit",true).Single()).Checked=true;
+            ((CheckBox)window.Controls.Find("Minimize to system tray",true).Single()).Checked=true;
+            using(var setup=new Setup(active(),false))
+                Check(!setup.Result.StopOnExit && !setup.Result.MinimizeToTray,"setup ignores pending settings");
+            Check(!active().StopOnExit && !active().MinimizeToTray && !AppSettings.ReadFile(path).StopOnExit,"unsaved edits isolated");
+            bool failed=false;
+            using(File.Open(Path.Combine(folder,"profile.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){
+                try{window.SaveSettings();}catch(IOException){failed=true;}
+            }
+            var saved=AppSettings.ReadFile(path);
+            Check(failed && !active().StopOnExit && !active().MinimizeToTray && !saved.StopOnExit && !saved.MinimizeToTray,"failed write leaves runtime and disk unchanged");
+            window.SaveSettings();saved=AppSettings.ReadFile(path);
+            Check(active().StopOnExit && active().MinimizeToTray && saved.StopOnExit && saved.MinimizeToTray,"successful save commits both decisions");
+        }
+    }
+
     static async Task Suite()
     {
+        SettingsIsolation();
         Check(Object.ReferenceEquals(form.Icon, Branding.ApplicationIcon) &&
               Object.ReferenceEquals(((NotifyIcon)Field("tray")).Icon, form.Icon),
               "main window and notification area use the embedded application icon");
