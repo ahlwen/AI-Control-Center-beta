@@ -266,7 +266,6 @@ namespace AIControlCenter
         { int r=g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.Absolute,38)); var l=new Label { Text=label,AutoSize=true,Anchor=AnchorStyles.Left,TextAlign=ContentAlignment.MiddleLeft }; var t=new ArcaneTextBox { Text=read(),Width=label.EndsWith("address")?220:96,Anchor=AnchorStyles.Left,BackColor=Color.FromArgb(15,18,23),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle }; t.Name=label; pendingSettings.Add(draft=>{if(t.Text!=read())write(draft,t.Text);}); g.Controls.Add(l,0,r);g.Controls.Add(t,1,r); }
         void AddCheckSetting(TableLayoutPanel g,string label,Func<bool> read,Action<AppSettings,bool> write)
         { int r=g.RowCount++;g.RowStyles.Add(new RowStyle(SizeType.Absolute,34));var c=new CheckBox { Text=label,Checked=read(),AutoSize=true,ForeColor=ForeColor };c.Name=label; pendingSettings.Add(draft=>{if(c.Checked!=read())write(draft,c.Checked);});g.Controls.Add(c,0,r);g.SetColumnSpan(c,2); }
-        int ParsePort(string x,int d) { int n; return Int32.TryParse(x,out n)&&n>0&&n<65536?n:d; }
         int ParseRange(string x,int min,int max) {
             int n;
             if(!Int32.TryParse(x,out n) || n<min || n>max)

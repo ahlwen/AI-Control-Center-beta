@@ -129,17 +129,6 @@ namespace AIControlCenter
                 try { return Enumerable.Range(0,n).Select(i=>Marshal.PtrToStringUni(Marshal.ReadIntPtr(argv,i*IntPtr.Size))).ToArray(); }
                 finally { LocalFree(argv); }
         }
-        internal static string OllamaPath()
-        {
-            foreach (string dir in (Environment.GetEnvironmentVariable("PATH")??"").Split(';'))
-            {
-                string trimmed=dir.Trim().Trim('"');
-                if (!Path.IsPathRooted(trimmed)) continue;
-                string path=Path.Combine(trimmed,"ollama.exe");
-                if (File.Exists(path)) return Path.GetFullPath(path);
-            }
-            throw new FileNotFoundException("ollama.exe was not found on PATH.");
-        }
         static bool Same(string a,string b)
         { return String.Equals(Path.GetFullPath(a),Path.GetFullPath(b),StringComparison.OrdinalIgnoreCase); }
 
