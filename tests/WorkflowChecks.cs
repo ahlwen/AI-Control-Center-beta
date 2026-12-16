@@ -33,6 +33,12 @@ partial class Integration
             .SelectMany(c=>c.Controls.OfType<Button>()).Single(b=>b.Text.Replace("&","")==text);
     }
 
+    static int TabRow(TabManager editor,string id){
+        var draft=(Workflows)typeof(TabManager).GetField("draft",Hidden).GetValue(editor);
+        int index=Array.FindIndex(draft.ServiceTabs,t=>t.Id==id);
+        if(index<0)throw new Exception("Missing management row "+id);
+        return index;
+    }
     static void CheckTabManager()
     {
         string folder=Directory.CreateDirectory(Path.Combine(dir,"tab editor")).FullName;
@@ -71,7 +77,7 @@ partial class Integration
                     !TabAction(editor,"Move up").Enabled,"built-ins start checked and cannot be removed");
                 Check(apps.Items.Count==1 && apps.Items[0].ToString()==app.Name && apps.HorizontalScrollbar,
                     "available list preserves long names");
-                order.SetItemChecked(0,false);
+                order.SelectedIndex=TabRow(editor,"ollama");order.SetItemChecked(order.SelectedIndex,false);
                 TabAction(editor,"Add tab").PerformClick();
                 TabAction(editor,"Cancel").PerformClick();
             });
@@ -79,15 +85,15 @@ partial class Integration
                   !tabs.TabPages.ContainsKey(app.Id),"cancel leaves profile and dashboard unchanged");
             EditTabs(window,false,editor=>{
                 var order=(CheckedListBox)editor.Controls.Find("TabOrder",true).Single();
-                order.SetItemChecked(0,false);
+                order.SelectedIndex=TabRow(editor,"ollama");order.SetItemChecked(order.SelectedIndex,false);
                 TabAction(editor,"Move down").PerformClick();
-                Check(!order.GetItemChecked(1) && order.GetItemChecked(0),"visibility follows a reordered tab");
+                Check(TabRow(editor,"ollama")==TabRow(editor,"comfy")+1 && !order.GetItemChecked(TabRow(editor,"ollama")) && order.GetItemChecked(TabRow(editor,"comfy")),"visibility follows a reordered tab");
                 TabAction(editor,"Add tab").PerformClick();
                 Check(!TabAction(editor,"Add tab").Enabled && !TabAction(editor,"Move down").Enabled &&
-                    order.GetItemChecked(4) && order.HorizontalExtent>order.Width,"custom tab added once with scrollable name");
+                    order.GetItemChecked(TabRow(editor,app.Id)) && order.HorizontalExtent>order.Width,"custom tab added once with scrollable name");
                 TabAction(editor,"Move up").PerformClick();
                 TabAction(editor,"Restore Default Layout").PerformClick();
-                Check(order.Items.Count==5 && !order.GetItemChecked(1),"declining reset preserves edits");
+                Check(order.Items.Count==5 && !order.GetItemChecked(TabRow(editor,"ollama")),"declining reset preserves edits");
                 TabAction(editor,"Apply").PerformClick();
             });
             Check(tabs.SelectedTab==settingsPage && tabs.TabPages.Cast<TabPage>().Skip(4).SequenceEqual(utilities) &&
@@ -100,7 +106,7 @@ partial class Integration
                   tabs.SelectedTab.Name=="comfy","managed tabs persist across restart");
             EditTabs(window,false,editor=>{
                 var order=(CheckedListBox)editor.Controls.Find("TabOrder",true).Single();
-                order.SelectedIndex=3;
+                order.SelectedIndex=TabRow(editor,app.Id);
                 TabAction(editor,"Remove tab").PerformClick();
                 Check(TabAction(editor,"Add tab").Enabled,"removed application is available again");
                 TabAction(editor,"Apply").PerformClick();

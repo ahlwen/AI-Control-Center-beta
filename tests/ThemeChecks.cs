@@ -46,16 +46,19 @@ internal class ThemeChecks {
         using(var form=new MainForm(cfg)){
             form.Show();Pump();Check(ArcaneTheme.Current.Id=="Arcane Workshop" && ((AppSettings)Member(form,"settings")).ArtworkIntensity==27,"legacy artwork preferences");
             var tabs=(TabControl)Member(form,"tabs");
-            tabs.SelectedTab=tabs.TabPages.Cast<TabPage>().Single(page=>page.Text=="Settings");Pump();
+            var settingsPage=(TabPage)Member(form,"settingsPage");
+            if(!tabs.TabPages.Contains(settingsPage))throw new Exception("Missing Settings");
+            var dashboard=tabs.TabPages["ollama"]??tabs.SelectedTab;
+            tabs.SelectedTab=settingsPage;Pump();
             CheckImportLabel(tabs.SelectedTab);
             foreach(var t in VisualTheme.Builtins){
                 Call(form,"ActivateTheme",t,false);Pump();Check(t.ContrastWarning()=="" && form.BackColor==t.ColorOf("Background"),t.Name+" palette and text contrast");
                 Check(ArcaneTheme.Status("Ready")==ArcaneTheme.Cyan && ArcaneTheme.Status("Port Conflict")==ArcaneTheme.Error &&
                     ArcaneTheme.Status("Unresponsive")==ArcaneTheme.Warning,t.Name+" semantic status colors");
                 foreach(TabPage page in tabs.TabPages){tabs.SelectedTab=page;Pump();if(!page.Visible || page.BackColor!=t.ColorOf("Panel"))throw new Exception(page.Text+" page did not theme");}
-                var support=Children(tabs.TabPages.Cast<TabPage>().Single(page=>page.Text=="Settings")).OfType<Button>().Single(b=>b.Text=="Review / export diagnostic report");
+                var support=Children(settingsPage).OfType<Button>().Single(b=>b.Text=="Review / export diagnostic report");
                 Check(support.Width>=support.PreferredSize.Width && support.ForeColor!=support.BackColor,t.Name+" support action has readable text");
-                tabs.SelectedIndex=0;Pump();Snapshot(form,Path.Combine(screenshots,t.Name.Replace(" ","-")+".png"));
+                tabs.SelectedTab=dashboard;Pump();Snapshot(form,Path.Combine(screenshots,t.Name.Replace(" ","-")+".png"));
             }
             form.Size=form.MinimumSize;Pump();form.WindowState=FormWindowState.Maximized;Pump();Check(tabs.Visible,"small and maximized window");
             var custom=VisualTheme.Builtins[1].Copy();custom.Name="My Observatory";custom.Id=null;custom.Header=ThemeFiles.ImportImage(image);custom.Wallpaper=custom.Header;custom.Colors["Meter"]="#17CFAE";

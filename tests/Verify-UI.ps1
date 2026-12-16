@@ -18,6 +18,17 @@ function Snapshot($control,$name){
     $bitmap=New-Object Drawing.Bitmap($control.Width,$control.Height)
     try{$control.DrawToBitmap($bitmap,(New-Object Drawing.Rectangle(0,0,$control.Width,$control.Height)));$bitmap.Save((Join-Path $Destination ($name+'.png')),[Drawing.Imaging.ImageFormat]::Png)}finally{$bitmap.Dispose()}
 }
+function Select-RequiredPage($control,$page,$caption){
+    if(!$page -or !$control.TabPages.Contains($page)){throw "Missing page: $caption"}
+    $control.SelectedTab=$page
+    Pump
+    if($control.SelectedTab -ne $page -or !$page.Visible){throw "Cannot navigate to $caption"}
+}
+function Get-UtilityPage($caption){
+    $matchesFound=@($utilities | Where-Object Text -eq $caption)
+    if($matchesFound.Count -ne 1){throw "Expected one utility page: $caption"}
+    return $matchesFound[0]
+}
 function Pump { [Windows.Forms.Application]::DoEvents() }
 try{
     if($form.Text -ne 'AI Control Center v1.12.1 - Stabilization (Unreleased)'){throw "Unexpected title: $($form.Text)"}
@@ -25,15 +36,20 @@ try{
     $until=[DateTime]::Now.AddSeconds(3.5);while([DateTime]::Now -lt $until){Pump;Start-Sleep -Milliseconds 70}
     $tabs=$type.GetField('tabs',$hidden).GetValue($form)
     foreach($page in $tabs.TabPages){$tabs.SelectedTab=$page;Pump;if(!$page.Visible){throw "Hidden tab $($page.Text)"}}
-    $tabs.SelectedIndex=0;Pump
+    $utilities=$type.GetField('utilityPages',$hidden).GetValue($form)
+    $dashboard=$tabs.TabPages['ollama']
+    if(!$dashboard){$dashboard=$tabs.SelectedTab}
+    Select-RequiredPage $tabs $dashboard 'Dashboard'
     Snapshot $form 'Dashboard'
-    $tabs.SelectedIndex=5;Pump;Snapshot $form 'Applications'
+    $applications=Get-UtilityPage 'Applications'
+    Select-RequiredPage $tabs $applications 'Applications'
+    if(!$applications.Contains($type.GetField('appList',$hidden).GetValue($form))){throw 'Application list missing'}
+    Snapshot $form 'Applications'
     $form.Size=$form.MinimumSize;Pump
     foreach($page in $tabs.TabPages){$tabs.SelectedTab=$page;Pump}
-    $tabs.SelectedIndex=4;Pump;Snapshot $form 'Settings'
-    $updates=$tabs.TabPages | Where-Object Text -eq 'Updates'
-    if(!$updates){throw 'Updates tab missing'}
-    $tabs.SelectedTab=$updates;Pump
+    Select-RequiredPage $tabs (Get-UtilityPage 'Settings') 'Settings';Snapshot $form 'Settings'
+    $updates=Get-UtilityPage 'Updates'
+    Select-RequiredPage $tabs $updates 'Updates'
     $check=$type.GetField('checkUpdate',$hidden).GetValue($form)
     $install=$type.GetField('applyUpdate',$hidden).GetValue($form)
     $download=$type.GetField('getUpdate',$hidden).GetValue($form)
@@ -47,7 +63,7 @@ try{
     if($status.Text -notmatch 'Checking GitHub|No newer|Available|timed out|connection|request|error|resolve|sending'){throw "Unexpected check status: $($status.Text)"}
     Snapshot $form 'Updates'
     $form.WindowState='Maximized';Pump
-    $tabs.SelectedIndex=4;Pump
+    Select-RequiredPage $tabs (Get-UtilityPage 'Settings') 'Settings'
     $fields=@(Descendants $tabs.SelectedTab | Where-Object {$_ -is [Windows.Forms.TextBox]})
     if(!$fields.Count -or ($fields | Where-Object Width -gt 330)){throw 'Unexpected settings field width'}
     $save=Descendants $tabs.SelectedTab | Where-Object Text -eq 'Save Settings'
@@ -55,8 +71,8 @@ try{
     if(!$save.Visible -or !$tabs.SelectedTab.ClientRectangle.Contains($tabs.SelectedTab.PointToClient($save.PointToScreen([Drawing.Point]::Empty)))){throw 'Save button inaccessible'}
     $form.WindowState='Normal';Pump
     Write-Output 'PASS relocated updater, check action, preference persistence, disabled actions and maximized Settings'
-    $credits=$tabs.TabPages | Where-Object Text -eq 'Credits'
-    $tabs.SelectedTab=$credits;Pump
+    $credits=Get-UtilityPage 'Credits'
+    Select-RequiredPage $tabs $credits 'Credits'
     $names=@(Descendants $credits | ForEach-Object Text)
     if('ahlwen' -notin $names -or 'ChatGPT' -notin $names){throw 'Missing credit'}
     Snapshot $form 'Credits'
@@ -73,7 +89,8 @@ try{
     try{$setup.Show();Pump
         $pages=$setupType.GetField('pages',$hidden).GetValue($setup)
         foreach($page in $pages.TabPages){$pages.SelectedTab=$page;Pump;if(!$page.Visible){throw 'Setup tab hidden'}}
-        $pages.SelectedIndex=0;Pump;Snapshot $setup 'Setup'
+        Select-RequiredPage $pages $pages.TabPages['tavern'] 'SillyTavern'
+        Snapshot $setup 'Setup'
     }finally{$setup.Dispose()}
     Write-Output 'PASS native WinForms startup, eight main tabs, four setup tabs, minimum-size resize and control captures'
 }finally{
