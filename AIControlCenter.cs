@@ -335,6 +335,11 @@ namespace AIControlCenter
             return MessageBox.Show(prompt+" Cancel exits without activating this profile.",
                 "Restore review",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button3);
         }
+        internal static bool StartupGate(string profile,bool handshake,Func<string,bool> approve,out bool reviewed,out bool restored){
+            reviewed=false;
+            if(!MainForm.RestoreGate(profile,handshake,DecideRestore,out restored))return false;
+            return ProfileFiles.Review(profile,message=>!handshake && approve(message),out reviewed);
+        }
         [STAThread] static int Main(string[] args)
         {
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
@@ -352,8 +357,8 @@ namespace AIControlCenter
                     bool reviewed;
                     string profile=config??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AIControlCenter","settings.xml");
                     bool restored;
-                    if(!MainForm.RestoreGate(profile,handshake,DecideRestore,out restored))return 1;
-                    if(!ProfileFiles.Review(profile,message=>!handshake && MessageBox.Show(message,"Configuration recovery",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)==DialogResult.OK,out reviewed))return 1;
+                    if(!StartupGate(profile,handshake,message=>MessageBox.Show(message,"Configuration recovery",
+                        MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)==DialogResult.OK,out reviewed,out restored))return 1;
                     using(var form=new MainForm(config)){
                         form.RecoveryReviewed=reviewed || restored;form.RecordReview(reviewed,restored);
                         form.UpdateRestart=handshake || Array.IndexOf(args,"--update-resume")>=0;

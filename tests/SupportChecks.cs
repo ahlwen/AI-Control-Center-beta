@@ -93,6 +93,35 @@ class SupportChecks {
         using(var f=File.OpenRead(full)){File.WriteAllBytes(invalid,new byte[(int)(f.Length/3)]);}
         Reject(()=>{using(PortableProfile.Read(invalid)){};},"reject truncated backup");
     }
+    static void MigrationCases(string root){
+        string dir=Directory.CreateDirectory(PathIn(root,"legacy")).FullName;
+        string cfg=PathIn(dir,"settings.xml"),wf=PathIn(dir,"workflows.xml");
+        File.WriteAllText(cfg,"<AppSettings><IncludeTavern>false</IncludeTavern><IncludeComfy>true</IncludeComfy>"+
+            "<AutoStartOllama>true</AutoStartOllama></AppSettings>");
+        string hash=ProfileFiles.Revision(cfg);
+        bool reviewed,restored;
+        Check(!Program.StartupGate(cfg,true,_=>{throw new Exception("Handshake prompted");},out reviewed,out restored)
+            && !File.Exists(wf),"update handshake cannot authorize migration");
+        Check(!Program.StartupGate(cfg,false,_=>false,out reviewed,out restored) && !File.Exists(wf)
+            && ProfileFiles.Revision(cfg)==hash,"decline blocks startup and preserves legacy profile");
+        Check(Program.StartupGate(cfg,false,m=>m.Contains("workflows.xml"),out reviewed,out restored)
+            && reviewed && !restored && AppSettings.ReadFile(cfg).AutoStartOllama,"migration flags startup suppression without changing preferences");
+        var plan=Workflows.ReadFile(wf);
+        Check(plan.Active.Members.SequenceEqual(new[]{"ollama","comfy","tailscale"}) &&
+            plan.ServiceTabs.All(t=>t.Visible) && plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(new[]{"ollama","comfy","tavern","tailscale"})
+            && ProfileFiles.Revision(cfg)==hash && File.Exists(wf+".bak"),"legacy membership, default layout and workflow backup");
+        Check(Program.StartupGate(cfg,false,_=>false,out reviewed,out restored) && !reviewed && !restored &&
+            ProfileFiles.Revision(cfg+".bak")==hash,"second launch seeds settings backup without repeated migration");
+        File.WriteAllText(cfg,"<broken");
+        Check(Program.StartupGate(cfg,false,_=>true,out reviewed,out restored) && reviewed &&
+            ProfileFiles.Revision(cfg)==hash && File.ReadAllText(cfg+".damaged")=="<broken","malformed primary recovered and preserved");
+        File.Copy(cfg,cfg+".setup");
+        try{Program.StartupGate(cfg,false,_=>true,out reviewed,out restored);throw new Exception("Incomplete setup accepted");}
+        catch(InvalidDataException ex){Check(ex.Message.Contains("Interrupted setup") && File.Exists(cfg+".setup"),"partial migration blocks startup");}
+        File.Copy(wf,wf+".setup");
+        Check(Program.StartupGate(cfg,false,_=>true,out reviewed,out restored) && reviewed && !File.Exists(cfg+".setup")
+            && !File.Exists(wf+".setup"),"complete staged pair resumes with startup paused");
+    }
     static void RecoveryCases(string root){
         string incoming=PathIn(root,"full.accbackup");
         foreach(string component in new[]{"settings.xml","workflows.xml"})
@@ -203,6 +232,6 @@ class SupportChecks {
     }
     [STAThread] static int Main(string[] args){
         if(args.Length>0&&args[0]=="status"){File.WriteAllText(PathIn(AppDomain.CurrentDomain.BaseDirectory,"invoked"),"yes");return 1;}
-        try{Backups(args[0],args[1]);RecoveryCases(args[0]);Reports(args[0]);Console.WriteLine(count+" backup and diagnostics checks passed.");return 0;}catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+        try{Backups(args[0],args[1]);MigrationCases(args[0]);RecoveryCases(args[0]);Reports(args[0]);Console.WriteLine(count+" backup and diagnostics checks passed.");return 0;}catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
     }
 }

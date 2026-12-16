@@ -137,10 +137,10 @@ class ReliabilityChecks
         var cfg=new AppSettings{TavernDirectory=dir,AutoStartTavern=true,StartupTimeoutSeconds=2,
             ManageOllama=false,ManageVpn=false,ManageComfy=false,OpenTavernWhenReady=false};
         ProfileFiles.Setup(s,Path.Combine(dir,"workflows.xml"),cfg,Workflows.Default(cfg));
-        File.Delete(s);bool reviewed;
-        ProfileFiles.Review(s,m=>true,out reviewed);
+        File.Delete(s);bool reviewed,restored;
+        Check(Program.StartupGate(s,false,m=>true,out reviewed,out restored) && reviewed,"startup gate reviews missing settings");
         using(var form=new ProbeForm(s)){
-            form.RecoveryReviewed=reviewed;form.Probe=port=>new int[0];
+            form.RecoveryReviewed=reviewed || restored;form.Probe=port=>new int[0];
             form.Show();
             var timer=(System.Windows.Forms.Timer)typeof(MainForm).GetField("refreshTimer",Hidden).GetValue(form);
             var limit=Stopwatch.StartNew();
