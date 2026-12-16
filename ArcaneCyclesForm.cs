@@ -79,7 +79,7 @@ namespace AIControlCenter
                 case Keys.Escape:Close();return true;
                 case Keys.Space:
                     if(Game.State!=CycleState.Playing && (msg.LParam.ToInt64() & (1L<<30))==0){
-                        Game.Start();clock.Restart();deadline=Game.Interval;timer.Start();Invalidate();
+                        Game.Start();clock.Restart();deadline=Game.NextMove;timer.Start();Invalidate();
                     }
                     return true;
                 case Keys.W:case Keys.Up:Game.Turn(Heading.Up);return true;
@@ -95,9 +95,9 @@ namespace AIControlCenter
             // Discard long stalls (e.g. system sleep) rather than playing a whole match on resume.
             if(now-deadline>Game.Interval*3)deadline=now;
             while(now>=deadline && Game.State==CycleState.Playing){
-                deadline+=Game.Interval;
                 int previous=Game.Best;
                 Game.Step();
+                deadline+=Game.NextMove;
                 if(Game.State!=CycleState.Playing){
                     timer.Stop();clock.Stop();UpdateHud();
                     if(Game.Best>previous)ArcaneCyclesScore.Save(path,Game.Best);

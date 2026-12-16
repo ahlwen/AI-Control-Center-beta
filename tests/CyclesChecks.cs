@@ -56,16 +56,48 @@ internal static class CyclesChecks
         Check(g.Streak==0 && g.Best==15 && g.Interval==initial,"loss resets difficulty only");
         g.Start();Board(g)[g.Rival-1]='+';Board(g)[g.Rival-50]='*';
         Check(g.Choose()==Heading.Down,"avoid immediate hazards and reversal");
+        g.Start();
+        int normal=g.Interval,fast=(normal*10+5)/11;
+        Check(g.Delay(51,Heading.Right)==fast && g.Delay(51,Heading.Down)==fast,"horizontal and vertical arena walls");
+        Board(g)[g.Player+1-50]='+';
+        g.Step();
+        Check(g.NextMove==fast && fast<normal,"riding own trail accelerates");
+        int rival=g.Rival;
+        g.Step();
+        Check(g.Rival==rival && g.NextMove==normal-fast && g.Delay(g.Player,g.Facing)==normal,"solo boosted step and return to normal");
+        g.Turn(Heading.Up);int player=g.Player;
+        g.Step();
+        Check(g.Player==player && g.Rival!=rival,"rival moves independently");
+        g.Step();
+        Check(g.Player==player-50,"queued turn survives rival-only step");
+        var pair=new ArcaneCyclesGame(10,0);pair.Start();
+        Board(pair)[pair.Player+1+50]='*';
+        Board(pair)[pair.Player+1-50]='+';
+        Board(pair)[pair.Rival-1-50]='+';
+        Board(pair)[pair.Rival-1+50]='*';
+        pair.Step();
+        Check(pair.NextMove==fast && pair.Delay(pair.Player,pair.Facing)==fast &&
+            pair.Delay(pair.Rival,pair.Opposing)==fast,"both trail types, same bonus without stacking");
+        Board(pair)[pair.Player-50]='.';
+        Check(pair.Delay(pair.Player,pair.Facing)==fast,"opponent trail alone boosts");
+        Board(pair)[pair.Player+1]='*';
+        pair.Resolve(Heading.Left,true,false);
+        Check(pair.State==CycleState.Defeat,"boost cannot pass through a trail");
         var watch=Stopwatch.StartNew();
         for(int seed=0;seed<40;seed++){
             var a=new ArcaneCyclesGame(seed,0);var b=new ArcaneCyclesGame(seed,0);
             a.Start();b.Start();
+            int playerWait=a.Interval,rivalWait=a.Interval;
             for(int tick=0;tick<45 && a.State==CycleState.Playing;tick++){
                 int p=a.Player,r=a.Rival;var old=a.Opposing;
+                bool playerDue=a.NextMove==playerWait,rivalDue=a.NextMove==rivalWait;
+                int elapsed=a.NextMove;
                 a.Step();b.Step();
+                playerWait=playerDue?a.Delay(a.Player,a.Facing):playerWait-elapsed;
+                rivalWait=rivalDue?a.Delay(a.Rival,a.Opposing):rivalWait-elapsed;
                 if(a.Player!=b.Player || a.Rival!=b.Rival || a.State!=b.State || ((int)old^(int)a.Opposing)==2)
                     throw new Exception("seed or reversal");
-                if(a.State==CycleState.Playing && (a.Player!=p+1 || (Math.Abs(a.Rival-r)!=1 && Math.Abs(a.Rival-r)!=50)))
+                if(a.State==CycleState.Playing && (a.Player!=p+(playerDue?1:0) || (rivalDue?(Math.Abs(a.Rival-r)!=1 && Math.Abs(a.Rival-r)!=50):a.Rival!=r)))
                     throw new Exception("unequal step");
             }
         }

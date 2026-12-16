@@ -15,6 +15,16 @@ namespace AIControlCenter
         readonly Random random;
         int generation;
         Heading? pending;
+        int playerWait,rivalWait;
+        internal int NextMove {get{return Math.Min(playerWait,rivalWait);}}
+        // Only side contact counts. Neither a head nor the trail behind a rider is a wall.
+        bool Wall(int cell){
+            return cell!=Player && cell!=Rival && board[cell]!='.';
+        }
+        internal int Delay(int cell,Heading heading){
+            int side=Delta[((int)heading+1)%4];
+            return Wall(cell-side) || Wall(cell+side) ? (Interval*10+5)/11 : Interval;
+        }
         internal int Player {get;private set;}
         internal int Rival {get;private set;}
         internal Heading Facing {get;private set;}
@@ -38,6 +48,7 @@ namespace AIControlCenter
             Player=12*Stride+9;Rival=13*Stride+40;
             board[Player]='+';board[Rival]='*';
             Facing=Heading.Right;Opposing=Heading.Left;pending=null;
+            playerWait=rivalWait=Interval;
         }
         internal void Start(){
             if(State==CycleState.Closed || State==CycleState.Playing)return;
@@ -50,17 +61,23 @@ namespace AIControlCenter
                 pending=next;
         }
         internal void Step(){
-            if(State==CycleState.Playing)Resolve(Choose());
-        }
-        // Both intentions are evaluated against the same pre-move board, including both heads.
-        internal void Resolve(Heading direction){
             if(State!=CycleState.Playing)return;
-            Facing=pending??Facing;pending=null;
-            if(!Reverse(Opposing,direction))Opposing=direction;
+            int elapsed=NextMove;
+            playerWait-=elapsed;rivalWait-=elapsed;
+            Resolve(rivalWait==0?Choose():Opposing,playerWait==0,rivalWait==0);
+            if(playerWait==0)playerWait=Delay(Player,Facing);
+            if(rivalWait==0)rivalWait=Delay(Rival,Opposing);
+        }
+        // Equal deadlines resolve simultaneously. A rider between steps still occupies its cell.
+        internal void Resolve(Heading direction,bool movePlayer=true,bool moveRival=true){
+            if(State!=CycleState.Playing)return;
+            if(movePlayer){Facing=pending??Facing;pending=null;}
+            if(moveRival && !Reverse(Opposing,direction))Opposing=direction;
             int p=Player+Delta[(int)Facing],r=Rival+Delta[(int)Opposing];
-            bool lost=board[p]!='.' || p==r,won=board[r]!='.' || p==r;
-            if(!lost){Player=p;board[p]='+';}
-            if(!won){Rival=r;board[r]='*';}
+            bool headOn=movePlayer && moveRival && p==r;
+            bool lost=movePlayer && (board[p]!='.' || headOn),won=moveRival && (board[r]!='.' || headOn);
+            if(movePlayer && !lost){Player=p;board[p]='+';}
+            if(moveRival && !won){Rival=r;board[r]='*';}
             if(!lost && !won)return;
             if(lost && won){State=CycleState.Draw;return;}
             if(lost){State=CycleState.Defeat;Streak=0;return;}
