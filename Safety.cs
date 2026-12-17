@@ -52,12 +52,38 @@ namespace AIControlCenter
                 case "winget.exe":
                     choices = new[] { Path.Combine(local, @"Microsoft\WindowsApps\winget.exe") }; break;
                 case "nvidia-smi.exe":
-                    choices = new[] { Path.Combine(Environment.SystemDirectory, name), Path.Combine(programs, @"NVIDIA Corporation\NVSMI\nvidia-smi.exe") }; break;
+                    choices = new[] { Path.Combine(Environment.SystemDirectory, name), Path.Combine(programs, @"NVIDIA Corporation\NVSMI\nvidia-smi.exe") };
+                    foreach (string path in choices)
+                        if (LocalPath(path) && File.Exists(path)) return path;
+                    string onPath = FindOnPath(name, Environment.GetEnvironmentVariable("PATH"));
+                    if (onPath != null) return onPath;
+                    throw new FileNotFoundException(name + " is unavailable in the standard NVIDIA location or PATH.");
                 default: throw new IOException("Unknown helper executable.");
             }
             foreach (string path in choices)
                 if (LocalPath(path) && File.Exists(path)) return path;
             throw new FileNotFoundException(name + " is unavailable at a supported installed location.");
+        }
+
+        internal static string FindOnPath(string name, string pathValue)
+        {
+            if (String.IsNullOrEmpty(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                name.IndexOf(Path.DirectorySeparatorChar) >= 0 || name.IndexOf(Path.AltDirectorySeparatorChar) >= 0)
+                return null;
+            foreach (string entry in (pathValue ?? "").Split(Path.PathSeparator))
+            {
+                string directory = entry.Trim().Trim('"');
+                if (directory.Length == 0) continue;
+                try
+                {
+                    string candidate = Path.GetFullPath(Path.Combine(directory, name));
+                    if (LocalPath(candidate) && File.Exists(candidate)) return candidate;
+                }
+                catch (ArgumentException) { }
+                catch (IOException) { }
+                catch (NotSupportedException) { }
+            }
+            return null;
         }
 
         // Drain both streams concurrently even when the retained diagnostic is full.
