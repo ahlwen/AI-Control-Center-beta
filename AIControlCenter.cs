@@ -14,9 +14,9 @@ using System.Windows.Forms;
 using System.Xml.Serialization;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Integration")]
-[assembly: System.Reflection.AssemblyVersion("1.13.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.13.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.13.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.13.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.13.1")]
+[assembly: System.Reflection.AssemblyFileVersion("1.13.1.0")]
 namespace AIControlCenter
 {
     internal static class Branding
@@ -336,8 +336,11 @@ namespace AIControlCenter
             base.Dispose(disposing);
         }
         internal virtual async Task<string> GpuSample(CancellationToken token){
-            var psi=new ProcessStartInfo(Safety.Tool("nvidia-smi.exe"),
-                "--query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw --format=csv,noheader,nounits"){
+            return await RunGpuQuery(Safety.Tool("nvidia-smi.exe"),token).ConfigureAwait(false);
+        }
+        internal static async Task<string> RunGpuQuery(string executable,CancellationToken token){
+            var psi=new ProcessStartInfo(executable,
+                "--query-gpu=name,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits"){
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
             using(Process p=Process.Start(psi)){
                 var streams=Task.WhenAll(Safety.ReadLimited(p.StandardOutput,16384),Safety.ReadLimited(p.StandardError,8192));
@@ -351,25 +354,56 @@ namespace AIControlCenter
                     return true;
                 }).ConfigureAwait(false);
                 var output=await streams.ConfigureAwait(false);
+                if(!exited && !token.IsCancellationRequested)throw new TimeoutException("nvidia-smi.exe timed out.");
                 return exited?output[0]:null;
             }
         }
+        internal sealed class GpuReading {
+            internal string Name; internal int Utilization,Used,Total,DeviceCount;
+        }
+        internal static bool TryParseGpuOutput(string output,out GpuReading reading){
+            reading=null;
+            if(String.IsNullOrWhiteSpace(output))return false;
+            string firstName=null;int count=0;long utilization=0,usedTotal=0,memoryTotal=0;
+            foreach(string row in output.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries)){
+                string[] fields=row.Split(',');int util,used,total;
+                if(fields.Length<4 || String.IsNullOrWhiteSpace(fields[0]) ||
+                    !Int32.TryParse(fields[1].Trim(),out util) || !Int32.TryParse(fields[2].Trim(),out used) ||
+                    !Int32.TryParse(fields[3].Trim(),out total) || util<0 || util>100 || used<0 || total<=0 || used>total)continue;
+                if(usedTotal+used>Int32.MaxValue || memoryTotal+total>Int32.MaxValue)continue;
+                if(firstName==null)firstName=fields[0].Trim();
+                count++;utilization+=util;usedTotal+=used;memoryTotal+=total;
+            }
+            if(count==0)return false;
+            reading=new GpuReading{Name=firstName,Utilization=(int)(utilization/count),Used=(int)usedTotal,Total=(int)memoryTotal,DeviceCount=count};
+            return true;
+        }
+        string gpuFailure;
         async Task RefreshGpu(CancellationToken token){
             try{
                 string line=await GpuSample(token);
                 if(token.IsCancellationRequested || WindowClosed)return;
-                if(line!=null){
-                    string[] a=line.Trim().Split(',');
-                    if(a.Length>=4){
-                        int temp=Int32.Parse(a[0].Trim()),util=Int32.Parse(a[1].Trim()),used=Int32.Parse(a[2].Trim()),total=Int32.Parse(a[3].Trim());
-                        gpuLabel.Text="GPU  "+temp+"°C   "+util+"%"+(a.Length>4?"   "+a[4].Trim()+" W":"");
-                        vramBar.Maximum=Math.Max(1,total);vramBar.Value=Math.Min(used,vramBar.Maximum);vramBar.Invalidate();
-                        vramLabel.Text=(used/1024.0).ToString("0.0")+" / "+(total/1024.0).ToString("0.0")+" GB VRAM";return;
-                    }
+                GpuReading sample;
+                if(TryParseGpuOutput(line,out sample)){
+                    gpuLabel.Text="GPU  "+sample.Utilization+"%";
+                    vramBar.Maximum=sample.Total;vramBar.Value=sample.Used;vramBar.Invalidate();
+                    vramLabel.Text=(sample.Used/1024.0).ToString("0.0")+" / "+(sample.Total/1024.0).ToString("0.0")+" GB VRAM";
+                    if(gpuFailure!=null){System.Diagnostics.Debug.WriteLine("GPU monitoring recovered.");gpuFailure=null;}
+                    return;
                 }
-            }catch(Exception){ /* GPU metrics are optional. */ }
+                NoteGpuFailure(line==null?"sample timed out or was cancelled":"malformed or unsupported nvidia-smi output");
+            }catch(OperationCanceledException){return;}
+            catch(FileNotFoundException){NoteGpuFailure("nvidia-smi.exe not found in the standard NVIDIA location or PATH");}
+            catch(TimeoutException){NoteGpuFailure("nvidia-smi.exe timed out");}
+            catch(Exception ex){NoteGpuFailure("nvidia-smi.exe failed ("+ex.GetType().Name+")");}
             if(token.IsCancellationRequested || WindowClosed)return;
             gpuLabel.Text="GPU monitoring unavailable";vramLabel.Text="VRAM —";vramBar.Value=0;vramBar.Invalidate();
+        }
+        void NoteGpuFailure(string reason){
+            if(gpuFailure==reason)return;
+            gpuFailure=reason;
+            System.Diagnostics.Debug.WriteLine("GPU monitoring: "+reason+".");
+            if(events.Active)events.Record(Area.Controller,Decision.TransportFailure,false);
         }
         // A hidden service page may have no handle. Marshal output through the form.
         void Log(Service s,string line)

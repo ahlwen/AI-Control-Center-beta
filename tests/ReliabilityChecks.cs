@@ -211,6 +211,57 @@ class ReliabilityChecks
             form.Sample.SetException(new IOException("late probe failure"));Pump(pending);
         }
     }
+    static void GpuChecks(string dir){
+        Directory.CreateDirectory(dir);
+        MainForm.GpuReading reading;
+        Check(MainForm.TryParseGpuOutput("NVIDIA GeForce RTX 4070 Ti, 2, 2060, 12282",out reading) &&
+            reading.Name=="NVIDIA GeForce RTX 4070 Ti" && reading.Utilization==2 && reading.Used==2060 && reading.Total==12282,
+            "parse the reported RTX 4070 Ti nvidia-smi output");
+        Check(MainForm.TryParseGpuOutput("NVIDIA GPU, 0, 0, 8192",out reading) && reading.Utilization==0,"parse zero GPU utilization");
+        Check(MainForm.TryParseGpuOutput("GPU A, 12, 100, 4096\r\nGPU B, 50, 900, 8192",out reading) &&
+            reading.Name=="GPU A" && reading.DeviceCount==2 && reading.Utilization==31 && reading.Used==1000 && reading.Total==12288,
+            "multiple NVIDIA GPU rows aggregate utilization and VRAM");
+        Check(MainForm.TryParseGpuOutput("GPU A, 100, 50, 100\r\nGPU B, 100, 25, 100\r\nGPU C, 101, 10, 100",out reading) &&
+            reading.Utilization==100 && reading.DeviceCount==2,"multi-GPU utilization stays within 0-100% and rejects out-of-range device rows");
+        Check(!MainForm.TryParseGpuOutput("",out reading) && !MainForm.TryParseGpuOutput("GPU, nope, 2, 10",out reading) &&
+            !MainForm.TryParseGpuOutput("GPU, 2, 11, 10",out reading),"reject empty, malformed and out-of-range GPU data");
+        string path=Path.Combine(dir,"nvidia-smi.exe");File.WriteAllText(path,"fixture");
+        Check(Safety.FindOnPath("nvidia-smi.exe",dir)==Path.GetFullPath(path),"find nvidia-smi on PATH");
+        Check(Safety.FindOnPath("nvidia-smi.exe",Path.Combine(dir,"missing"))==null,"missing nvidia-smi on PATH is handled");
+
+        string oldOutput=Environment.GetEnvironmentVariable("GPU_FIXTURE_OUTPUT");
+        string oldDelay=Environment.GetEnvironmentVariable("GPU_FIXTURE_DELAY_MS");
+        try{
+            string self=Assembly.GetExecutingAssembly().Location;
+            string fixtureDir=Directory.CreateDirectory(Path.Combine(dir,"gpu-process")).FullName;
+            string exe=Path.Combine(fixtureDir,"nvidia-smi.exe");File.Copy(self,exe);
+            string dependency=Path.Combine(Path.GetDirectoryName(self),"AIControlCenter.exe");
+            File.Copy(dependency,Path.Combine(fixtureDir,"AIControlCenter.exe"));
+            Environment.SetEnvironmentVariable("GPU_FIXTURE_OUTPUT","NVIDIA GeForce RTX 4070 Ti, 2, 2060, 12282");
+            Environment.SetEnvironmentVariable("GPU_FIXTURE_DELAY_MS",null);
+            var result=MainForm.RunGpuQuery(exe,CancellationToken.None);Pump(result);
+            Check(result.Result.Contains("2060, 12282"),"run hidden nvidia-smi subprocess and read output");
+            Environment.SetEnvironmentVariable("GPU_FIXTURE_DELAY_MS","3000");
+            bool timedOut=false;
+            try{Pump(MainForm.RunGpuQuery(exe,CancellationToken.None));}catch(TimeoutException){timedOut=true;}
+            Check(timedOut,"time out hung nvidia-smi subprocess");
+        }finally{
+            Environment.SetEnvironmentVariable("GPU_FIXTURE_OUTPUT",oldOutput);
+            Environment.SetEnvironmentVariable("GPU_FIXTURE_DELAY_MS",oldDelay);
+        }
+
+        string settings=Path.Combine(dir,"settings.xml");
+        var cfg=new AppSettings{ManageOllama=false,ManageTavern=false,ManageComfy=false,ManageVpn=false};
+        ProfileFiles.Setup(settings,Path.Combine(dir,"workflows.xml"),cfg,Workflows.Default(cfg));
+        using(var form=new ProbeForm(settings)){
+            form.Sample=new TaskCompletionSource<string>();form.Sample.SetResult(null);Pump(form.PollGpu());
+            var gpu=(Label)typeof(MainForm).GetField("gpuLabel",Hidden).GetValue(form);
+            var vram=(Label)typeof(MainForm).GetField("vramLabel",Hidden).GetValue(form);
+            Check(gpu.Text=="GPU monitoring unavailable" && vram.Text=="VRAM —","offline managed services do not prevent GPU failure reporting");
+            form.Sample=new TaskCompletionSource<string>();form.Sample.SetResult("NVIDIA GeForce RTX 4070 Ti, 2, 2060, 12282");Pump(form.PollGpu());
+            Check(gpu.Text=="GPU  2%" && vram.Text.Contains("2.0 / 12.0 GB VRAM"),"GPU monitoring recovers and updates VRAM after a transient failure");
+        }
+    }
     static void StartupCheck(string dir){
         Directory.CreateDirectory(dir);
         string s=Path.Combine(dir,"settings.xml");
@@ -559,10 +610,15 @@ class ReliabilityChecks
         }finally{if(p!=null)Cleanup(p);Cleanup(n);if(child!=null)Cleanup(child);}
     }
     [STAThread] static int Main(string[] args){
+        if(args.Length>0 && args[0].StartsWith("--query-gpu=",StringComparison.Ordinal)){
+            int delay; if(Int32.TryParse(Environment.GetEnvironmentVariable("GPU_FIXTURE_DELAY_MS"),out delay))Thread.Sleep(delay);
+            Console.Write(Environment.GetEnvironmentVariable("GPU_FIXTURE_OUTPUT")??"");return 0;
+        }
         if(args.Length==1 && (args[0]=="serve" || args[0]=="list")){File.WriteAllText(args[0]+".entered","");Thread.Sleep(120000);return 0;}
         try{Config(Directory.CreateDirectory(Path.Combine(args[0],"config")).FullName);
             Presentation(Path.Combine(args[0],"presentation"));
             Lifetime(Path.Combine(args[0],"lifetime"));
+            GpuChecks(Path.Combine(args[0],"gpu"));
             StartupCheck(Path.Combine(args[0],"startup"));HttpChecks(Path.Combine(args[0],"startup","settings.xml"));
             IdentityChecks(Path.Combine(args[0],"process"),args[1]);
             Console.WriteLine(passed+" reliability checks passed.");return 0;

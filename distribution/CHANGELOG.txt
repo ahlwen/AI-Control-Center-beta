@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.13.1 — GPU Monitoring Hotfix
+
+- Fixed NVIDIA GPU and VRAM monitoring incorrectly reporting unavailable.
+- Improved NVIDIA executable discovery through Windows PATH.
+- Improved compatibility with NVIDIA monitoring queries.
+- Added automatic recovery from temporary monitoring failures.
+- Improved hardware monitoring diagnostics.
+- Added regression tests for GPU monitoring.
+- No new runtime dependencies; existing profiles and updater behavior remain compatible.
+
 ## v1.13.0 — Stability & Maintenance
 
 - Settings take effect after a successful save. Launch-only applications can be edited again after their launcher exits and the launch guard is reset.
