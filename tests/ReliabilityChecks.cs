@@ -221,6 +221,8 @@ class ReliabilityChecks
         Check(MainForm.TryParseGpuOutput("GPU A, 12, 100, 4096\r\nGPU B, 50, 900, 8192",out reading) &&
             reading.Name=="GPU A" && reading.DeviceCount==2 && reading.Utilization==31 && reading.Used==1000 && reading.Total==12288,
             "multiple NVIDIA GPU rows aggregate utilization and VRAM");
+        Check(MainForm.TryParseGpuOutput("GPU A, 100, 50, 100\r\nGPU B, 100, 25, 100\r\nGPU C, 101, 10, 100",out reading) &&
+            reading.Utilization==100 && reading.DeviceCount==2,"multi-GPU utilization stays within 0-100% and rejects out-of-range device rows");
         Check(!MainForm.TryParseGpuOutput("",out reading) && !MainForm.TryParseGpuOutput("GPU, nope, 2, 10",out reading) &&
             !MainForm.TryParseGpuOutput("GPU, 2, 11, 10",out reading),"reject empty, malformed and out-of-range GPU data");
         string path=Path.Combine(dir,"nvidia-smi.exe");File.WriteAllText(path,"fixture");
