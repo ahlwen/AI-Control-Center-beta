@@ -1,6 +1,6 @@
-# AI Control Center v1.13.1 — GPU Monitoring Hotfix
+# AI Control Center v1.13.2 — Expanded Application Support
 
-Open Settings > Manage Tabs to show, hide or reorder service tabs. Register custom applications on the Applications page, then choose Add tab in Manage Tabs. Apply saves the layout immediately. Restore Default Layout brings back the four built-in service tabs.
+Open Settings > Manage Tabs to show, hide or reorder service tabs. Talemate and RisuAI are optional and hidden by default. Register custom applications on the Applications page, then choose Add tab in Manage Tabs. Apply saves the layout immediately. Restore Default Layout brings back the four standard service tabs and keeps Talemate and RisuAI hidden.
 
 Upgrading keeps your existing layout and startup preferences. Removing a tab keeps its application registered. Before returning to an older version, back up your profile. Saving workflows in v1.11.1 can discard the new tab layout.
 
@@ -8,7 +8,7 @@ When Tailscale reports an unknown backend state (NoState) during exit, Close any
 
 <img src="assets/branding/ai-control-center-original.png" alt="AI Control Center lantern and gear emblem" width="96" height="96">
 
-A Windows x64 desktop dashboard for SillyTavern, Ollama, ComfyUI, and Tailscale. Start the services you need for a session, see when their endpoints are ready, and open their interfaces from one window.
+A Windows x64 desktop dashboard for SillyTavern, Ollama, ComfyUI, and Tailscale, with optional Talemate service and RisuAI desktop integration. Start the applications you need for a session, see service endpoint readiness, and open web interfaces from one window.
 
 ![Arcane Workshop dashboard](docs/screenshots/dashboard.png)
 
@@ -53,6 +53,14 @@ Choose a theme in **Settings → Appearance**. Customize colors, header and back
 The service tabs show readiness, individual controls, and logs. The controller checks the listening port and process identity before stopping an externally launched AI server. Open SillyTavern or ComfyUI in Chrome application mode or the default browser. The Tailscale tab exposes connection controls and a copyable remote SillyTavern URL. Remote access requires the service and your network to already allow it.
 
 **Settings** includes startup and exit behavior, tray preferences, ports, service paths and timeouts. The Updates tab checks individual supported installations and asks for confirmation before applying an update. Availability depends on how each service was installed.
+
+## Optional Talemate and RisuAI
+
+Manage visibility and ordering in **Settings → Manage Tabs**. Talemate uses the selected Windows installation directory and startup script. Its frontend and backend ports default to 8082 and 5050. The controller checks both endpoints and keeps shutdown scoped to the process tree from its managed launcher. Talemate's own `start.bat` can install its bundled runtime and dependencies on its first run; AI Control Center does not install Talemate itself.
+
+RisuAI is handled as a desktop application. Select `RisuAI.exe` in setup or Settings. Start All participation is opt-in. Stop first requests a normal window close and only then terminates the process launched by AI Control Center.
+
+For test scope and the manual installed-application checklist, see [v1.13.2 release-candidate notes](docs/release-candidate-v1.13.2.md).
 
 ## Upgrade from v1.5.2
 

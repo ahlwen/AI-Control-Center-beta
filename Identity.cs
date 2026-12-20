@@ -5,12 +5,21 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Management;
 
 namespace AIControlCenter
 {
     // Query the kernel's listener table. An inspection failure is never an empty table.
     internal static class Identity
     {
+        internal static int[] Descendants(int root){
+            var parents=new Dictionary<int,int>();
+            using(var query=new ManagementObjectSearcher("SELECT ProcessId,ParentProcessId FROM Win32_Process"))
+            using(var rows=query.Get())foreach(ManagementObject row in rows)try{parents[Convert.ToInt32(row["ProcessId"])]=Convert.ToInt32(row["ParentProcessId"]);}finally{row.Dispose();}
+            var result=new HashSet<int>();var frontier=new HashSet<int>{root};bool changed;
+            do{changed=false;foreach(var item in parents)if(frontier.Contains(item.Value)&&item.Key!=root&&result.Add(item.Key)){frontier.Add(item.Key);changed=true;}}while(changed);
+            return result.ToArray();
+        }
         [DllImport("iphlpapi")] static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool sort, int family, int type, int reserved);
         [DllImport("ntdll")] static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr buffer, int size, out int written);
         [DllImport("kernel32", SetLastError=true)] static extern IntPtr OpenProcess(int access, bool inherit, int pid);
@@ -161,6 +170,13 @@ namespace AIControlCenter
         {
             string image=process.MainModule.FileName;
             string[] args=Arguments(process.Id);
+            if(key=="talemate"){
+                string root=Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
+                string full=Path.GetFullPath(image);
+                bool under=full.StartsWith(root,StringComparison.OrdinalIgnoreCase);
+                string command=String.Join(" ",args).ToLowerInvariant();
+                return under && (command.Contains("run.py")||command.Contains("talemate")||command.Contains("frontend"));
+            }
             if(key=="ollama") return Same(image,python) && args.Length>=2 && args[1]=="serve";
             bool comfy=key=="comfy";
             if(comfy ? !PythonMatches(image,python) : !String.Equals(image,Discovery.OnPath("node.exe"),StringComparison.OrdinalIgnoreCase)) return false;
@@ -187,6 +203,7 @@ namespace AIControlCenter
         }
         internal static int ScanPending(string key,string directory,string executable,int port,out string detail){
             detail=null;
+            if(key=="talemate")return ScanTalematePending(directory,out detail);
             string name=key=="tavern"?"node":Path.GetFileNameWithoutExtension(executable);
             foreach(Process candidate in Process.GetProcessesByName(name))
             using(candidate)
@@ -227,6 +244,28 @@ namespace AIControlCenter
                 catch(Win32Exception) { if(detail==null)detail=PendingAccessDetail(candidate.Id); }
                 catch(IOException) { if(detail==null)detail=PendingAccessDetail(candidate.Id); }
                 catch(UnauthorizedAccessException) { if(detail==null)detail=PendingAccessDetail(candidate.Id); }
+            }
+            return 0;
+        }
+        static int ScanTalematePending(string directory,out string detail){
+            detail=null;string root;
+            try{root=Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)+Path.DirectorySeparatorChar;}
+            catch(ArgumentException){return 0;}
+            foreach(Process candidate in Process.GetProcesses())using(candidate){
+                try{
+                    string name=candidate.ProcessName;
+                    if(!new[]{"python","node","cmd"}.Contains(name,StringComparer.OrdinalIgnoreCase))continue;
+                    string[] args=Arguments(candidate.Id);string command=String.Join(" ",args).ToLowerInvariant();
+                    if(name.Equals("cmd",StringComparison.OrdinalIgnoreCase)){
+                        string cwd=DirectoryOf(candidate.Id);
+                        if(command.Contains("start.bat")&&String.Equals(Path.GetFullPath(cwd).TrimEnd('\\')+"\\",root,StringComparison.OrdinalIgnoreCase))return candidate.Id;
+                        continue;
+                    }
+                    string image=PendingImage(candidate.Id);string full=Path.GetFullPath(image);
+                    if(full.StartsWith(root,StringComparison.OrdinalIgnoreCase)&&
+                       (command.Contains("run.py")||command.Contains("talemate")||command.Contains("frontend")))return candidate.Id;
+                }catch(InvalidOperationException){}catch(ArgumentException){}
+                catch(Win32Exception){}catch(IOException){}catch(UnauthorizedAccessException){}
             }
             return 0;
         }

@@ -552,7 +552,7 @@ class ReliabilityChecks
                 Check(tavern.GetType().GetField("Status").GetValue(tavern).ToString()=="Ready" &&
                     !((Button)tavern.GetType().GetField("Start").GetValue(tavern)).Enabled && !n.HasExited,"external Tavern is Ready and blocks duplicate launch");
                 form.Probe=port=>port==cfg.ComfyPort?new[]{p.Id}:new int[0];
-                form.Responsive=false;sample();Check(status.GetValue(state).ToString()=="Ready","one miss retains Ready");
+                form.Responsive=false;sample();Check(status.GetValue(state).ToString()=="Ready","one miss retains Ready (observed "+status.GetValue(state)+")");
                 sample();Check(status.GetValue(state).ToString()=="Unresponsive" && ((Button)state.GetType().GetField("Stop").GetValue(state)).Enabled,"verified unresponsive service can be stopped");
                 form.Responsive=true;sample();Check(status.GetValue(state).ToString()=="Ready","readiness recovers on one success");
                 form.Delayed=new TaskCompletionSource<bool>();var cancel=new CancellationTokenSource();

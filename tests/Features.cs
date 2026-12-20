@@ -58,6 +58,59 @@ partial class Integration
         await MaintenanceChecks();
         var settings=(AppSettings)Field("settings");
         Check(settings.TavernAppMode && settings.ComfyAppMode && settings.TavernHost=="127.0.0.1" && settings.ComfyHost=="localhost","v1.1 XML gains browser defaults without replacing preferences");
+        var optional=new AppSettings();var layout=Workflows.Default(optional);
+        Check(optional.TalemateFrontendPort==8082&&optional.TalemateBackendPort==5050&&!optional.IncludeTalemateInStartAll&&!optional.IncludeRisuAIInStartAll&&
+              layout.ServiceTabs.Single(t=>t.Id=="talemate").Visible==false&&layout.ServiceTabs.Single(t=>t.Id=="risuai").Visible==false,
+              "fresh configuration keeps optional applications disabled with documented Talemate ports");
+        string apps=Directory.CreateDirectory(Path.Combine(dir,"optional-apps")).FullName;
+        string tale=Directory.CreateDirectory(Path.Combine(apps,"Talemate","embedded_python")).Parent.FullName;
+        File.WriteAllText(Path.Combine(tale,"start.bat"),"@echo off\r\n");File.Copy(Path.Combine(dir,"RisuFixture.exe"),Path.Combine(tale,"embedded_python","python.exe"),true);
+        string risu=Directory.CreateDirectory(Path.Combine(apps,"RisuAI")).FullName;File.WriteAllBytes(Path.Combine(risu,"RisuAI.exe"),new byte[]{0});
+        Check(Discovery.At(tale).Any(x=>x.Key=="talemate"&&x.Program==Path.Combine(tale,"start.bat"))&&Discovery.At(risu).Any(x=>x.Key=="risuai"&&x.Program==Path.Combine(risu,"RisuAI.exe")),
+              "installation discovery recognizes Talemate launcher structure and RisuAI executable");
+        var configuredTalemate=new AppSettings{ManageTalemate=true,TalemateDirectory=tale,TalemateStartup="start.bat",TalemateWork=tale,TalemateFrontendPort=8082,TalemateBackendPort=5050};
+        Check(configuredTalemate.Problem("talemate")==null,"Talemate accepts its Windows start.bat as the managed startup script");
+        var talemateLaunch=new ProcessStartInfo{UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true};MainForm.ConfigureTalemateProcess(talemateLaunch,8082,5050);
+        Check(talemateLaunch.EnvironmentVariables["PYTHONIOENCODING"]=="utf-8"&&talemateLaunch.EnvironmentVariables["TALEMATE_FRONTEND_PORT"]=="8082"&&talemateLaunch.EnvironmentVariables["TALEMATE_BACKEND_PORT"]=="5050"&&
+              talemateLaunch.StandardOutputEncoding.WebName=="utf-8"&&talemateLaunch.StandardErrorEncoding.WebName=="utf-8",
+              "Talemate launch forces UTF-8 Python streams and decodes captured logs as UTF-8");
+        Check(MainForm.TalemateBackendListening(1)&&!MainForm.TalemateBackendListening(0)&&!MainForm.TalemateBackendListening(2),
+              "Talemate backend readiness uses its uniquely verified listener instead of an HTTP request to the WebSocket port");
+        var invalidRisu=new AppSettings{ManageRisuAI=true,RisuAIExecutable=Path.Combine(risu,"launch.cmd")};File.WriteAllText(invalidRisu.RisuAIExecutable,"@echo off");
+        Check(invalidRisu.Problem("risuai").Contains("Windows executable"),"RisuAI still requires its desktop executable");
+        Check(Setup.ValidationMessage("talemate","startup script","Not Configured — choose a .bat or .cmd startup script.").StartsWith("Talemate — startup script:")&&
+              Setup.ValidationMessage("risuai","desktop executable","Not Configured — select a Windows executable.").StartsWith("RisuAI — desktop executable:"),
+              "validation errors identify the application and invalid field");
+        var unmanagedOptional=new AppSettings{ManageTalemate=false,ManageRisuAI=false,TalemateFrontendPort=0,TalemateBackendPort=0,TalemateDirectory="bad|path",RisuAIExecutable=Path.Combine(risu,"wrong.cmd")};
+        Check(unmanagedOptional.Problem("talemate").Contains("management is off")&&unmanagedOptional.Problem("risuai").Contains("management is off"),
+              "invalid optional application settings are ignored while management is off");
+        string optionalSave=Path.Combine(apps,"unmanaged-save","settings.xml");Directory.CreateDirectory(Path.GetDirectoryName(optionalSave));
+        using(var optionalForm=new HarnessForm(optionalSave)){
+            var inactive=(AppSettings)typeof(MainForm).GetField("settings",Hidden).GetValue(optionalForm);
+            inactive.ManageTalemate=false;inactive.ManageRisuAI=false;inactive.TalemateDirectory="bad|path";inactive.TalemateFrontendPort=0;inactive.TalemateBackendPort=0;
+            inactive.RisuAIExecutable=Path.Combine(risu,"wrong.cmd");inactive.IncludeTalemateInStartAll=true;inactive.IncludeRisuAIInStartAll=true;
+            typeof(MainForm).GetMethod("SaveSettings",Hidden).Invoke(optionalForm,null);
+            Check(File.Exists(optionalSave),"settings dialog saves paths, ports and Start All preferences for unmanaged optional apps");
+        }
+        using(var pending=Process.Start(new ProcessStartInfo(Path.Combine(tale,"embedded_python","python.exe"),"run.py"){WorkingDirectory=tale,UseShellExecute=false})){
+            pending.WaitForInputIdle(3000);string pendingDetail;int found=Identity.ScanPending("talemate",tale,Path.Combine(tale,"start.bat"),8082,out pendingDetail);
+            Check(found==pending.Id&&pendingDetail==null,"Talemate pre-bind embedded Python instance blocks duplicate launch by install path and command");
+            pending.CloseMainWindow();if(!pending.WaitForExit(3000)){pending.Kill();pending.WaitForExit();}
+        }
+        optional.TalemateDirectory=tale;optional.TalemateStartup="start.bat";optional.RisuAIExecutable=Path.Combine(risu,"RisuAI.exe");optional.IncludeTalemateInStartAll=true;
+        string optionalSettings=Path.Combine(apps,"settings.xml");using(var file=File.Create(optionalSettings))new System.Xml.Serialization.XmlSerializer(typeof(AppSettings)).Serialize(file,optional);
+        var restored=AppSettings.ReadFile(optionalSettings);
+        Check(restored.TalemateDirectory==tale&&restored.TalemateStartup=="start.bat"&&restored.RisuAIExecutable==optional.RisuAIExecutable&&restored.IncludeTalemateInStartAll,
+              "optional application paths and Start All preferences round trip through settings XML");
+        string risuExe=Path.Combine(apps,"RisuAI.exe");File.Copy(Path.Combine(dir,"RisuFixture.exe"),risuExe,true);
+        string priorRisu=settings.RisuAIExecutable;bool priorManageRisu=settings.ManageRisuAI;settings.RisuAIExecutable=risuExe;settings.ManageRisuAI=true;
+        await Call("StartRisu");int risuPid=((Process)typeof(MainForm).GetField("risuOwned",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(form)).Id;
+        await Call("StartRisu");
+        var risuStop=(Task<bool>)typeof(MainForm).GetMethod("StopRisu",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(form,null);
+        bool risuStopped=await risuStop;var risuOwner=typeof(MainForm).GetField("risuOwned",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(form);
+        string risuState=((Label)typeof(MainForm).GetField("risuStatus",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(form)).Text;
+        Check(risuStopped&&risuOwner==null,"RisuAI startup prevents duplicate launch and requests graceful window close (stopped="+risuStopped+", owned="+(risuOwner!=null)+", state="+risuState+", PID "+risuPid+")");
+        settings.RisuAIExecutable=priorRisu;settings.ManageRisuAI=priorManageRisu;
         string front=Frontend.Address(settings.ComfyHost,Port("comfy"));
         Check(front=="http://localhost:"+Port("comfy")+"/","ComfyUI opens frontend root on configured port");
         Check(Frontend.Address("https://desk.local",8531)=="https://desk.local:8531/","custom SillyTavern frontend");

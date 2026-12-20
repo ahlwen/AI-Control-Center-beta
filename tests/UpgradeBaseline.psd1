@@ -1,4 +1,4 @@
 @{
-    Tag = 'v1.13.0'
-    Sha256 = '337fb27a08efbcacac60b73ce5669b29ab1d526e450c239201f5ebf90af87afe'
+    Tag = 'v1.13.1'
+    Sha256 = '29daed2e2d0392512aa684ee230593fdbe47bbd470861bc78a5e9fd7d6eefc62'
 }

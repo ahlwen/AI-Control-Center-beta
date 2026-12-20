@@ -191,7 +191,12 @@ class SupportChecks {
             Array.Reverse(imported.ServiceTabs);
             var mirror=new AppSettings();
             foreach(var member in LegacyMember.Dashboard)member.Set(mirror,imported.Active.Members.Contains(member.Key));
-            Check(imported.Active.Members.SequenceEqual(expected) && Workflows.Default(mirror).Active.Members.SequenceEqual(expected),
+            var expectedSet=new HashSet<string>(expected,StringComparer.Ordinal);
+            var actualSet=new HashSet<string>(imported.Active.Members,StringComparer.Ordinal);
+            var mirrored=Workflows.Default(mirror).Active.Members;
+            var mirroredSet=new HashSet<string>(mirrored,StringComparer.Ordinal);
+            Check(actualSet.Count==imported.Active.Members.Count && actualSet.SetEquals(expectedSet) &&
+                mirroredSet.Count==mirrored.Count && mirroredSet.SetEquals(expectedSet),
                 "legacy membership independent of tab order "+mask);
         }
         File.WriteAllText(historical,"<AppSettings><IncludeOllama>invalid</IncludeOllama></AppSettings>");
@@ -210,7 +215,8 @@ class SupportChecks {
             && reviewed && !restored && AppSettings.ReadFile(cfg).AutoStartOllama,"migration flags startup suppression without changing preferences");
         var plan=Workflows.ReadFile(wf);
         Check(plan.Active.Members.SequenceEqual(new[]{"ollama","comfy","tailscale"}) &&
-            plan.ServiceTabs.All(t=>t.Visible) && plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(new[]{"ollama","comfy","tavern","tailscale"})
+            plan.ServiceTabs.Take(4).All(t=>t.Visible) && plan.ServiceTabs.Skip(4).All(t=>!t.Visible) &&
+            plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(new[]{"ollama","comfy","tavern","tailscale","talemate","risuai"})
             && ProfileFiles.Revision(cfg)==hash && File.Exists(wf+".bak"),"legacy membership, default layout and workflow backup");
         Check(Program.StartupGate(cfg,false,_=>false,out reviewed,out restored) && !reviewed && !restored &&
             ProfileFiles.Revision(cfg+".bak")==hash,"second launch seeds settings backup without repeated migration");

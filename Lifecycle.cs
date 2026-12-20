@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Text;
 using System.Threading.Tasks;
 using System.Threading;
 using System.Windows.Forms;
@@ -16,7 +17,8 @@ namespace AIControlCenter
             public int Pid, PendingPid;
             public long Birth;
             public HttpEvidence Http;
-            public bool Healthy {get{return Http.Ready;}}
+            public HttpEvidence Backend;
+            public bool Healthy {get{return Http.Ready && (Backend.Outcome==ProbeOutcome.Ready || Backend.Outcome==ProbeOutcome.NoResponse && Backend.Status==0);}}
             public string HealthDetail {get{return Pid==0?null:Http.Detail;}}
             public string Problem;
             public State Failure=State.Unknown;
@@ -57,9 +59,17 @@ namespace AIControlCenter
                         return result;
                     }
                     int[] ids = ListenerIds(s.Port);
+                    int[] backendIds=s.Key=="talemate"?ListenerIds(settings.TalemateBackendPort):new int[0];
+                    if(s.Key=="talemate" && backendIds.Length>1)return new Observation{Failure=State.PortConflict,Problem="Multiple owners occupy the Talemate backend port."};
+                    if(s.Key=="talemate" && backendIds.Length==1){
+                        using(Process backend=Process.GetProcessById(backendIds[0]))
+                            if(!Identity.Matches(backend,"talemate",settings.Root("talemate"),settings.ProgramPath("talemate")))
+                                return new Observation{Failure=State.PortConflict,Problem="Cannot match listener PID "+backend.Id+" to the configured Talemate installation."};
+                    }
                     if(ids.Length==0) {
                         string detail;
                         result.PendingPid=Identity.ScanPending(s.Key,settings.Root(s.Key),s.Executable,s.Port,out detail);
+                        if(s.Key=="talemate"&&backendIds.Length==1)result.PendingPid=backendIds[0];
                         if(strictPending && result.PendingPid==0)result.Problem=detail;
                         return result;
                     }
@@ -72,6 +82,14 @@ namespace AIControlCenter
                         result.Pid=p.Id;
                         result.Birth=born;
                         result.Http=await ProbeHttp(s.Key,s.Url,token);
+                        if(s.Key=="talemate"){
+                            // Talemate's backend port is a raw WebSocket server, not
+                            // an HTTP API. A GET readiness probe is rejected as an
+                            // invalid upgrade and produces a traceback in Talemate.
+                            // Its single listener was already matched to this install
+                            // above, so use that verified socket as backend readiness.
+                            result.Backend=new HttpEvidence{Outcome=TalemateBackendListening(backendIds.Length)?ProbeOutcome.Ready:ProbeOutcome.NoResponse};
+                        }
                         if(p.HasExited) return new Observation { Problem="Listener changed. Checking again." };
                     }
                 }
@@ -103,6 +121,7 @@ namespace AIControlCenter
                 }
             }
         }
+        internal static bool TalemateBackendListening(int listenerCount){return listenerCount==1;}
         async Task<HttpEvidence> ProbeHttp(string key,string url,CancellationToken token){
             try{return new HttpEvidence{Outcome=await Ready(key,url,token)?ProbeOutcome.Ready:ProbeOutcome.NoResponse};}
             catch(OperationCanceledException){token.ThrowIfCancellationRequested();return new HttpEvidence{Outcome=ProbeOutcome.Timeout};}
@@ -199,6 +218,7 @@ namespace AIControlCenter
                 if(version==s.ConfigGeneration){Display(s,sample);if(events.Active)events.Record(Subject(s.Key),sample.Problem!=null?Decision.IdentityUncertain:sample.Pid!=0?Decision.ListenerVerified:sample.PendingPid!=0?Decision.PendingInstance:Decision.NoListener,false,0,healthClock.ElapsedMilliseconds-began);}else events.Record(Subject(s.Key),Decision.StaleObservation,false);
             }
             await RefreshVpnCore(token);token.ThrowIfCancellationRequested();
+            RefreshRisuState();
             await RefreshCustomCore(token);token.ThrowIfCancellationRequested();
             initialized=true;
             ControlsForState();
@@ -216,10 +236,13 @@ namespace AIControlCenter
             }
             VpnControls(enabled);
             foreach(var box in switches.Values) box.Enabled=enabled;
-            presetPicker.Enabled=presetTools.Enabled=enabled;UpdateAppControls();allStart.Text="Start All ("+workflows.Active.Members.Count+")";
+            presetPicker.Enabled=presetTools.Enabled=enabled;UpdateAppControls();
+            int optionalCount=(settings.ManageTalemate&&settings.IncludeTalemateInStartAll&&!workflows.Active.Members.Contains("talemate")?1:0)+(settings.ManageRisuAI&&settings.IncludeRisuAIInStartAll&&!workflows.Active.Members.Contains("risuai")?1:0);
+            allStart.Text="Start All ("+(workflows.Active.Members.Count+optionalCount)+")";
             var members=workflows.Active.Members;
             allStart.Enabled=enabled && (workflows.Applications.Any(a=>members.Contains(a.Id) && Runtime(a).CanStart) ||
-                (members.Contains("tailscale") && CanConnectVpn) || services.Values.Any(s=>members.Contains(s.Key) && s.CanStart));
+                (members.Contains("tailscale") && CanConnectVpn) || services.Values.Any(s=>members.Contains(s.Key) && s.CanStart) ||
+                settings.ManageTalemate&&settings.IncludeTalemateInStartAll&&services["talemate"].CanStart || settings.ManageRisuAI&&settings.IncludeRisuAIInStartAll&&CanStartRisu);
             if(presetCancel!=null){allStart.Text="Cancel startup";allStart.Enabled=!presetCancel.IsCancellationRequested;}
             allStop.Enabled=enabled && (customStates.Values.Any(s=>s.CanClose) || CanDisconnectVpn || services.Values.Any(s=>s.Verified));
             EnableSettings(settingsPage,enabled);
@@ -290,6 +313,7 @@ namespace AIControlCenter
             var state=Runtime(a);if(state.ObservationFailed)throw new GateFailure(state.Evidence);return state.CurrentReady?null:state.Status+" "+state.Evidence;
         }
         async Task<string> StartPresetMember(string id,bool rules,CancellationToken token){
+            if(id=="risuai"){await StartRisu();return RisuConfigured?null:"RisuAI executable is missing or invalid.";}
             if(services.ContainsKey(id)){
                 var s=services[id];await StartServiceCore(s,token);
                 return s.Status==State.Ready && s.StartupFailure==null?null:s.Outcome;
@@ -372,6 +396,12 @@ namespace AIControlCenter
             }
             info.Arguments="/d /v:off /s /c \""+String.Join(" ",names)+"\"";
         }
+        internal static void ConfigureTalemateProcess(ProcessStartInfo info,int frontendPort,int backendPort){
+            info.StandardOutputEncoding=new UTF8Encoding(false);info.StandardErrorEncoding=new UTF8Encoding(false);
+            info.EnvironmentVariables["TALEMATE_FRONTEND_PORT"]=frontendPort.ToString();
+            info.EnvironmentVariables["TALEMATE_BACKEND_PORT"]=backendPort.ToString();
+            info.EnvironmentVariables["PYTHONIOENCODING"]="utf-8";
+        }
         Task StartService(Service s){return StartServiceCore(s,CancellationToken.None);}
         async Task StartServiceCore(Service s,CancellationToken token)
         {
@@ -399,6 +429,13 @@ namespace AIControlCenter
                         string file=settings.ProgramPath("tavern");
                         if(!File.Exists(file)) throw new FileNotFoundException("Startup file missing",file);
                         BatchArguments(info,file,s.Arguments);
+                    }
+                    if(s.Key=="talemate")
+                    {
+                        string file=settings.ProgramPath("talemate");
+                        if(!File.Exists(file))throw new FileNotFoundException("Talemate startup script missing",file);
+                        ConfigureTalemateProcess(info,settings.TalemateFrontendPort,settings.TalemateBackendPort);
+                        BatchArguments(info,file,"");
                     }
                     if(s.Root!=null) s.Root.Dispose();
                     s.Root=null;
@@ -483,6 +520,8 @@ namespace AIControlCenter
                     while(!target.HasExited && timer.Elapsed.TotalSeconds<settings.ShutdownTimeoutSeconds) await Task.Delay(150);
                     exited=target.HasExited;
                 }
+                if(s.Key=="talemate" && s.Root!=null && !s.Root.HasExited && s.Root.StartTime.ToUniversalTime().Ticks==s.RootBirth)
+                    await StopTalemateTree(s);
             }
             catch(Exception ex) { reason=ex.Message; }
 
@@ -528,6 +567,18 @@ namespace AIControlCenter
             s.Intent=null;SetState(s,State.Error,error); Log(s,error); return false;
         }
 
+        async Task StopTalemateTree(Service service){
+            int root=service.Root.Id;
+            int[] children=Identity.Descendants(root);
+            foreach(int id in children.Reverse())try{using(Process child=Process.GetProcessById(id)){
+                IntPtr handle=child.Handle;
+                if(child.CloseMainWindow()){var watch=Stopwatch.StartNew();while(!child.HasExited&&watch.ElapsedMilliseconds<settings.ShutdownTimeoutSeconds*500L)await Task.Delay(100);}
+                if(!child.HasExited)child.Kill();
+            }}catch(ArgumentException){}catch(System.ComponentModel.Win32Exception){}
+            if(!service.Root.HasExited)service.Root.Kill();
+            Log(service,"Stopped the managed Talemate launcher and its verified process descendants.");
+        }
+
         internal virtual bool ConfirmDisconnectAfterFailure(string failures)
         {
             return MessageBox.Show(this,failures+Environment.NewLine+Environment.NewLine+
@@ -554,6 +605,7 @@ namespace AIControlCenter
 
         internal virtual async Task<string> StopMember(string id)
         {
+            if(id=="risuai")return !settings.ManageRisuAI || await StopRisu()?null:"RisuAI did not stop.";
             Service service;
             if(services.TryGetValue(id,out service)){
                 if(await StopService(service))return null;
@@ -566,7 +618,7 @@ namespace AIControlCenter
         async Task<string> StopGroup()
         {
             var failures=new System.Collections.Generic.List<string>();
-            foreach(string id in workflows.Applications.Select(a=>a.Id).Concat(new[]{"tavern","comfy","ollama"})){
+            foreach(string id in workflows.Applications.Select(a=>a.Id).Concat(new[]{"tavern","comfy","ollama","talemate","risuai"})){
                 string reason;
                 try{reason=await StopMember(id);}
                 catch(Exception ex){reason=ex.Message;}

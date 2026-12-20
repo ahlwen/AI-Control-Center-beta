@@ -14,9 +14,9 @@ using System.Windows.Forms;
 using System.Xml.Serialization;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Integration")]
-[assembly: System.Reflection.AssemblyVersion("1.13.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.13.1")]
-[assembly: System.Reflection.AssemblyFileVersion("1.13.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.13.2.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.13.2")]
+[assembly: System.Reflection.AssemblyFileVersion("1.13.2.0")]
 namespace AIControlCenter
 {
     internal static class Branding
@@ -62,9 +62,15 @@ namespace AIControlCenter
         public bool MinimizeToTray = false;
         public bool AutoConnectTailscale, DisconnectTailscaleOnExit;
         public bool IncludeTavern=true, IncludeOllama=true, IncludeComfy=false, IncludeTailscale=true;
+        public bool IncludeTalemate=false, IncludeRisuAI=false;
         public bool StopOnExit = false;
         public int StartupTimeoutSeconds = 120;
         public int ShutdownTimeoutSeconds = 20;
+        public string TalemateDirectory=@"C:\AI\Talemate",TalemateStartup="start.bat",TalemateWork="";
+        public int TalemateFrontendPort=8082,TalemateBackendPort=5050;
+        public bool ManageTalemate=false,IncludeTalemateInStartAll=false;
+        public string RisuAIExecutable="";
+        public bool ManageRisuAI=false,IncludeRisuAIInStartAll=false;
     }
 
     public partial class MainForm : Form
@@ -145,6 +151,10 @@ namespace AIControlCenter
             // Start with current live preferences and setup paths, then collect the form edits.
             var next=settings.Copy();
             foreach(var collect in pendingSettings)collect(next);
+            if(next.ManageTalemate&&(next.TalemateFrontendPort<1||next.TalemateFrontendPort>65535))throw new ArgumentException("Talemate — frontend port: enter a value between 1 and 65535.");
+            if(next.ManageTalemate&&(next.TalemateBackendPort<1||next.TalemateBackendPort>65535||next.TalemateFrontendPort==next.TalemateBackendPort))throw new ArgumentException("Talemate — backend port: enter a different value between 1 and 65535.");
+            if(next.ManageTalemate&&!String.IsNullOrWhiteSpace(next.TalemateDirectory)&&!Safety.LocalPath(next.TalemateDirectory))throw new ArgumentException("Talemate — installation directory: choose a local path.");
+            if(next.ManageRisuAI&&!String.IsNullOrWhiteSpace(next.RisuAIExecutable)&&(!Safety.LocalPath(next.RisuAIExecutable)||!Path.GetFileName(next.RisuAIExecutable).Equals("RisuAI.exe",StringComparison.OrdinalIgnoreCase)))throw new ArgumentException("RisuAI — desktop executable: choose the RisuAI.exe application.");
             Frontend.Address(next.TavernHost,next.TavernPort);
             Frontend.Address(next.ComfyHost,next.ComfyPort);
             WriteSettings(next);
@@ -161,6 +171,7 @@ namespace AIControlCenter
             services["ollama"]=new Service{Key="ollama",Name="Ollama"};
             services["comfy"]=new Service{Key="comfy",Name="ComfyUI"};
             services["tavern"]=new Service{Key="tavern",Name="SillyTavern"};
+            services["talemate"]=new Service{Key="talemate",Name="Talemate"};
         }
         void BuildUI()
         {
@@ -198,6 +209,7 @@ namespace AIControlCenter
             Button start=s.Start=MakeButton("Start",ButtonRole.Success,82); start.Click+=async delegate { await Run(()=>StartService(s)); }; line.Controls.Add(start);
             Button stop=s.Stop=MakeButton("Stop",ButtonRole.Danger,82); stop.Click+=async delegate { await Run(async delegate { if(ConfirmStop(s.Name)) await StopService(s); }); }; line.Controls.Add(stop);
             Button restart=s.Restart=MakeButton("Restart",ButtonRole.Secondary,92); restart.Click+=async delegate { await Run(async delegate { if(ConfirmStop(s.Name) && await StopWithIntent(s,"Controller restart requested")) await StartService(s); }); }; line.Controls.Add(restart); panel.Controls.Add(line,0,0);
+            if(s.Key=="talemate"){var open=MakeButton("Open web interface",ButtonRole.Secondary,145);open.Click+=delegate{OpenUrl("http://localhost:"+settings.TalemateFrontendPort);};line.Controls.Add(open);}
             s.Detail=new Label { Text="127.0.0.1:"+s.Port, AutoSize=true, ForeColor=Color.Silver, Dock=DockStyle.Fill }; panel.Controls.Add(s.Detail,0,1);
             var logTitle=ArcaneTheme.Heading("Service log"); panel.Controls.Add(logTitle,0,2);
             s.Log=new ArcaneLogView { Dock=DockStyle.Fill, Multiline=true, ReadOnly=true, ScrollBars=ScrollBars.Vertical, BackColor=Color.FromArgb(14,17,22), ForeColor=Color.FromArgb(210,218,228), BorderStyle=BorderStyle.FixedSingle, Font=new Font("Consolas",9F) }; panel.Controls.Add(s.Log,0,3);
@@ -253,6 +265,17 @@ namespace AIControlCenter
             AddCheckSetting(grid,"Start Ollama with app",()=>settings.AutoStartOllama,(draft,v)=>draft.AutoStartOllama=v);
             AddCheckSetting(grid,"Start ComfyUI with app",()=>settings.AutoStartComfy,(draft,v)=>draft.AutoStartComfy=v);
             AddCheckSetting(grid,"Start SillyTavern with app",()=>settings.AutoStartTavern,(draft,v)=>draft.AutoStartTavern=v);
+            Section(grid,"Talemate");
+            AddCheckSetting(grid,"Manage Talemate",()=>settings.ManageTalemate,(draft,v)=>draft.ManageTalemate=v);
+            AddTextSetting(grid,"Talemate installation directory",()=>settings.TalemateDirectory,(draft,v)=>draft.TalemateDirectory=v);
+            AddTextSetting(grid,"Talemate startup script",()=>settings.TalemateStartup,(draft,v)=>draft.TalemateStartup=v);
+            AddTextSetting(grid,"Talemate frontend port",()=>settings.TalemateFrontendPort.ToString(),(draft,v)=>draft.TalemateFrontendPort=ParseOptionalRange(v,1,65535,draft.ManageTalemate,draft.TalemateFrontendPort,"Talemate — frontend port"));
+            AddTextSetting(grid,"Talemate backend port",()=>settings.TalemateBackendPort.ToString(),(draft,v)=>draft.TalemateBackendPort=ParseOptionalRange(v,1,65535,draft.ManageTalemate,draft.TalemateBackendPort,"Talemate — backend port"));
+            AddCheckSetting(grid,"Include Talemate in Start All",()=>settings.IncludeTalemateInStartAll,(draft,v)=>draft.IncludeTalemateInStartAll=v);
+            Section(grid,"RisuAI");
+            AddCheckSetting(grid,"Manage RisuAI",()=>settings.ManageRisuAI,(draft,v)=>draft.ManageRisuAI=v);
+            AddTextSetting(grid,"RisuAI executable",()=>settings.RisuAIExecutable,(draft,v)=>draft.RisuAIExecutable=v);
+            AddCheckSetting(grid,"Include RisuAI in Start All",()=>settings.IncludeRisuAIInStartAll,(draft,v)=>draft.IncludeRisuAIInStartAll=v);
             AddCheckSetting(grid,"Open SillyTavern when ready",()=>settings.OpenTavernWhenReady,(draft,v)=>draft.OpenTavernWhenReady=v);
             AddCheckSetting(grid,"Connect Tailscale when Control Center opens",()=>settings.AutoConnectTailscale,(draft,v)=>draft.AutoConnectTailscale=v);
             Section(grid,"Shutdown and System Tray Behavior");
@@ -274,9 +297,12 @@ namespace AIControlCenter
                 throw new ArgumentException("Enter a timeout between "+min+" and "+max+" seconds.");
             return n;
         }
+        int ParseOptionalRange(string x,int min,int max,bool managed,int previous,string field){int n;if(Int32.TryParse(x,out n)&&n>=min&&n<=max)return n;if(!managed)return previous;throw new ArgumentException(field+": enter a value between "+min+" and "+max+".");}
         void ApplyServiceSettings()
         {
             CancelBackground();
+            if(!Directory.Exists(settings.TalemateDirectory)){var detected=Discovery.Detect("talemate",settings);if(detected!=null){settings.TalemateDirectory=detected.Root;settings.TalemateStartup=detected.Program;}}
+            if(String.IsNullOrWhiteSpace(settings.RisuAIExecutable)){var detected=Discovery.Detect("risuai",settings);if(detected!=null)settings.RisuAIExecutable=detected.Program;}
             foreach(Service svc in services.Values)
             {
                 string k=svc.Key;
@@ -284,11 +310,12 @@ namespace AIControlCenter
                 svc.Url="http://127.0.0.1:"+svc.Port+(k=="ollama"?"/api/tags":k=="comfy"?"/system_stats":"");
                 try {
                     svc.WorkingDirectory=settings.Work(k);
-                    svc.Executable=k=="tavern"?Path.Combine(Environment.SystemDirectory,"cmd.exe"):settings.ProgramPath(k);
-                    string args=k=="comfy"?settings.ComfyArgs:k=="ollama"?settings.OllamaArgs:settings.TavernArgs;
+                    svc.Executable=k=="tavern"||k=="talemate"?Path.Combine(Environment.SystemDirectory,"cmd.exe"):settings.ProgramPath(k);
+                    string args=k=="comfy"?settings.ComfyArgs:k=="ollama"?settings.OllamaArgs:k=="talemate"?"":""+settings.TavernArgs;
                     svc.Arguments=(k=="comfy"?"\""+Path.Combine(settings.ComfyDirectory??"","main.py")+"\" ":"")+(args??"").Replace("{port}",svc.Port.ToString());
+                    if(k=="talemate")svc.Arguments="";
                 } catch(ArgumentException){svc.Executable="";svc.WorkingDirectory="";}
-                string signature=String.Join("\0",settings.Root(k),svc.Executable,svc.WorkingDirectory,svc.Arguments,svc.Url,settings.Managed(k).ToString(),k=="tavern"?settings.TavernStartup:"");
+                string signature=String.Join("\0",settings.Root(k),svc.Executable,svc.WorkingDirectory,svc.Arguments,svc.Url,settings.Managed(k).ToString(),k=="tavern"?settings.TavernStartup:k=="talemate"?settings.TalemateStartup:"");
                 if(svc.ConfigKey!=signature){svc.ConfigKey=signature;svc.ConfigGeneration++;svc.History.Reset();svc.StartupFailure=null;svc.LastPid=0;svc.ExitDetail=null;svc.Intent=null;}
             }
         }

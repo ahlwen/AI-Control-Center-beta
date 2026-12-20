@@ -10,7 +10,7 @@ namespace AIControlCenter
         readonly Label ramLabel=new Label {AutoSize=true};
         readonly ArcanePanel hero=new ArcanePanel();
         readonly ToolTip tips=new ToolTip { BackColor=ArcaneTheme.Panel,ForeColor=ArcaneTheme.Text,OwnerDraw=true };
-        internal const string ReleaseTitle="AI Control Center v1.13.1 \u2014 GPU Monitoring Hotfix";
+        internal const string ReleaseTitle="AI Control Center v1.13.2 \u2014 Expanded Application Support";
 
         void BuildWorkshopHeader(TableLayoutPanel root)
         {

@@ -17,6 +17,8 @@ try {
     & $compiler '/nologo' '/platform:x64' '/target:winexe' "/out:$fixtureDir\TrayFixture.exe" "$PSScriptRoot\TrayFixture.cs"
     if($LASTEXITCODE){throw 'Tray fixture compilation failed.'}
     & $compiler /nologo /platform:x64 /target:winexe "/out:$fixtureDir\WorkflowFixture.exe" "$PSScriptRoot\WorkflowFixture.cs"
+    & $compiler /nologo /platform:x64 /target:winexe "/out:$fixtureDir\RisuFixture.exe" /reference:System.Windows.Forms.dll "$PSScriptRoot\RisuFixture.cs"
+    if($LASTEXITCODE){throw "RisuAI fixture build failed"}
     if($LASTEXITCODE){throw "Workflow fixture compilation failed"}
     Copy-Item "$fixtureDir\ollama.exe" "$fixtureDir\python.exe"
     Copy-Item "$project\publish\AIControlCenter.exe","$project\publish\AIControlCenter.exe.config" $fixtureDir

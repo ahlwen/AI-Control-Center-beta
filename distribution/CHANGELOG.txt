@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.13.2 — Expanded Application Support
+
+- Added optional Talemate and RisuAI tabs. Both are hidden by default and preserve their configured paths and tab positions when hidden.
+- Added Talemate start, stop, restart, two-port readiness checks, configurable ports and startup script, launch logging, and owned process-tree shutdown.
+- Added RisuAI desktop start/stop controls, executable selection, duplicate launch protection, graceful window close, and optional startup-preset participation.
+- Added Talemate and RisuAI installation scanning to setup and profile-compatible settings fields. No new runtime dependencies.
+- Fixed managed Talemate validation to accept its Windows `.bat`/`.cmd` startup script. Kept RisuAI executable checks, added application-and-field-specific setup errors, and skipped inactive optional-app validation when management is off.
+- Forced UTF-8 for Talemate's Python output and AI Control Center log capture so Unicode startup messages do not crash on Windows `cp1252` consoles.
+- Stopped sending HTTP health probes to Talemate's WebSocket-only backend port; readiness now uses the uniquely verified backend listener, avoiding repeated `InvalidUpgrade` tracebacks.
+- Added regression coverage for optional layouts and updated service workflow expectations.
+
+The Windows x64 package includes no additional runtime dependencies. Talemate and RisuAI remain optional and disabled by default.
+
 ## v1.13.1 — GPU Monitoring Hotfix
 
 - Fixed NVIDIA GPU and VRAM monitoring incorrectly reporting unavailable.

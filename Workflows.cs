@@ -118,16 +118,20 @@ namespace AIControlCenter
             new LegacyMember("comfy","ComfyUI","IncludeComfy",s=>s.IncludeComfy,(s,v)=>s.IncludeComfy=v),
             new LegacyMember("tailscale","Tailscale","IncludeTailscale",s=>s.IncludeTailscale,(s,v)=>s.IncludeTailscale=v)
         };
-        internal static LegacyMember For(string key){return Dashboard.Single(m=>m.Key==key);}
+        internal static readonly LegacyMember[] Optional={
+            new LegacyMember("talemate","Talemate","IncludeTalemate",s=>s.IncludeTalemate,(s,v)=>s.IncludeTalemate=v),
+            new LegacyMember("risuai","RisuAI","IncludeRisuAI",s=>s.IncludeRisuAI,(s,v)=>s.IncludeRisuAI=v)
+        };
+        internal static LegacyMember For(string key){return Dashboard.Concat(Optional).Single(m=>m.Key==key);}
     }
 
     public class Workflows
     {
-        internal static readonly string[] BuiltIns={"ollama","comfy","tavern","tailscale"};
+        internal static readonly string[] BuiltIns={"ollama","comfy","tavern","tailscale","talemate","risuai"};
         // Keep the display defaults independent of preset launch order.
         static readonly string[] DefaultTabIds={"ollama","comfy","tavern","tailscale"};
         static ServiceTab[] DefaultTabs(){
-            return DefaultTabIds.Select(id=>new ServiceTab{Id=id}).ToArray();
+            return DefaultTabIds.Select(id=>new ServiceTab{Id=id}).Concat(new[]{new ServiceTab{Id="talemate",Visible=false},new ServiceTab{Id="risuai",Visible=false}}).ToArray();
         }
         [XmlArrayItem("Tab")]
         public ServiceTab[] ServiceTabs=DefaultTabs();
@@ -141,8 +145,8 @@ namespace AIControlCenter
             foreach(var tab in ServiceTabs??new ServiceTab[0]){
                 if(tab!=null && ids.Contains(tab.Id) && seen.Add(tab.Id))result.Add(tab);
             }
-            foreach(string id in DefaultTabIds)
-                if(seen.Add(id))result.Add(new ServiceTab{Id=id});
+            foreach(string id in DefaultTabIds.Concat(new[]{"talemate","risuai"}))
+                if(seen.Add(id))result.Add(new ServiceTab{Id=id,Visible=id!="talemate"&&id!="risuai"});
             ServiceTabs=result.ToArray();
         }
 
@@ -157,7 +161,7 @@ namespace AIControlCenter
         internal string Revision;
         internal static Workflows Default(AppSettings legacy){
             var result=new Workflows();var first=new StartupPreset();
-            first.Members.AddRange(BuiltIns.Where(key=>LegacyMember.For(key).Included(legacy)));
+            first.Members.AddRange(LegacyMember.Dashboard.Concat(LegacyMember.Optional).Where(member=>member.Included(legacy)).Select(member=>member.Key));
             result.Presets.Add(first);result.ActiveId=result.DefaultId=first.Id;return result;
         }
         internal static Workflows ReadFile(string path){

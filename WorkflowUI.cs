@@ -21,6 +21,7 @@ namespace AIControlCenter
             next.Save(WorkflowPath);CancelBackground();workflows=next;BindWorkflows();
         }
         string MemberName(string id){
+            if(id=="talemate")return "Talemate";if(id=="risuai")return "RisuAI";
             if(services.ContainsKey(id))return services[id].Name;
             if(id=="tailscale")return "Tailscale";
             var app=workflows.Applications.FirstOrDefault(a=>a.Id==id);return app==null?id:app.Name;

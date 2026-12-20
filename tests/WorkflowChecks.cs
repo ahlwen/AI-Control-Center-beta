@@ -60,7 +60,7 @@ partial class Integration
         using(var editor=new TabManager(duplicatePlan,id=>id,next=>{},owner=>false)){
             var available=(ListBox)editor.Controls.Find("AvailableApps",true).Single();
             var order=(CheckedListBox)editor.Controls.Find("TabOrder",true).Single();
-            Check(order.Items.Count==4 && available.Items.Count==2 &&
+            Check(order.Items.Count==6 && available.Items.Count==2 &&
                   available.GetItemText(available.Items[1]).Contains(sameName.Target),
                   "editor skips deleted registrations and distinguishes identical names by target");
         }
@@ -73,7 +73,7 @@ partial class Integration
             EditTabs(window,false,editor=>{
                 var order=(CheckedListBox)editor.Controls.Find("TabOrder",true).Single();
                 var apps=(ListBox)editor.Controls.Find("AvailableApps",true).Single();
-                Check(order.CheckedItems.Count==4 && !TabAction(editor,"Remove tab").Enabled &&
+                Check(order.CheckedItems.Count==4 && order.Items.Count==6 && !TabAction(editor,"Remove tab").Enabled &&
                     !TabAction(editor,"Move up").Enabled,"built-ins start checked and cannot be removed");
                 Check(apps.Items.Count==1 && apps.Items[0].ToString()==app.Name && apps.HorizontalScrollbar,
                     "available list preserves long names");
@@ -93,11 +93,11 @@ partial class Integration
                     order.GetItemChecked(TabRow(editor,app.Id)) && order.HorizontalExtent>order.Width,"custom tab added once with scrollable name");
                 TabAction(editor,"Move up").PerformClick();
                 TabAction(editor,"Restore Default Layout").PerformClick();
-                Check(order.Items.Count==5 && !order.GetItemChecked(TabRow(editor,"ollama")),"declining reset preserves edits");
+                Check(order.Items.Count==7 && !order.GetItemChecked(TabRow(editor,"ollama")),"declining reset preserves edits");
                 TabAction(editor,"Apply").PerformClick();
             });
             Check(tabs.SelectedTab==settingsPage && tabs.TabPages.Cast<TabPage>().Skip(4).SequenceEqual(utilities) &&
-                  tabs.TabPages.Cast<TabPage>().Take(4).Select(p=>p.Name).SequenceEqual(new[]{"comfy","tavern",app.Id,"tailscale"}),
+                  tabs.TabPages.Cast<TabPage>().Take(4).Select(p=>p.Name).SequenceEqual(new[]{"comfy","tavern","tailscale",app.Id}),
                   "apply immediately updates visible order while retaining utility pages and selection");
         }
         using(var window=new MainForm(settings)){
@@ -120,8 +120,8 @@ partial class Integration
                 TabAction(editor,"Apply").PerformClick();
             });
             saved=Workflows.ReadFile(path);
-            Check(saved.ServiceTabs.All(t=>t.Visible) && saved.ServiceTabs.Select(t=>t.Id).SequenceEqual(Workflows.BuiltIns)
-                  && tabs.TabPages.Cast<TabPage>().Take(4).Select(p=>p.Name).SequenceEqual(Workflows.BuiltIns)
+            Check(saved.ServiceTabs.Take(4).All(t=>t.Visible) && saved.ServiceTabs.Skip(4).All(t=>!t.Visible) && saved.ServiceTabs.Select(t=>t.Id).SequenceEqual(Workflows.BuiltIns)
+                  && tabs.TabPages.Cast<TabPage>().Take(4).Select(p=>p.Name).SequenceEqual(new[]{"ollama","comfy","tavern","tailscale"})
                   && saved.Applications.Single().Id==app.Id && saved.Active.Members.SequenceEqual(members),
                   "confirmed reset restores live and persisted defaults without changing presets");
         }
@@ -133,8 +133,8 @@ partial class Integration
         string path=Path.Combine(folder,"workflows.xml"), settings=Path.Combine(folder,"settings.xml");
         var legacy=new AppSettings{IncludeOllama=false,IncludeComfy=true};
         var plan=Workflows.Load(path,legacy);
-        var defaults=new[]{"ollama","comfy","tavern","tailscale"};
-        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(defaults) && plan.ServiceTabs.All(t=>t.Visible),
+        var defaults=new[]{"ollama","comfy","tavern","tailscale","talemate","risuai"};
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(defaults) && plan.ServiceTabs.Take(4).All(t=>t.Visible) && plan.ServiceTabs.Skip(4).All(t=>!t.Visible),
               "fresh layout is independent of startup switches");
         var app=new RegisteredApp{Name="Example",Target=Path.Combine(dir,"WorkflowFixture.exe")};
         plan.Applications.Add(app);
@@ -149,16 +149,16 @@ partial class Integration
         xml.Save(path);
         string original=File.ReadAllText(path);
         plan=Workflows.Load(path,legacy);
-        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(defaults) && plan.ServiceTabs.All(t=>t.Visible)
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(defaults) && plan.ServiceTabs.Take(4).All(t=>t.Visible) && plan.ServiceTabs.Skip(4).All(t=>!t.Visible)
               && File.ReadAllText(path)==original,"legacy layout defaults without rewriting the profile");
         var draft=plan.Copy();
         draft.ServiceTabs.Single(t=>t.Id=="comfy").Visible=false;
-        Check(plan.ServiceTabs.All(t=>t.Visible),"draft layout is isolated");
+        Check(plan.ServiceTabs.Take(4).All(t=>t.Visible) && plan.ServiceTabs.Skip(4).All(t=>!t.Visible),"draft layout is isolated");
         draft.ServiceTabs=new[]{new ServiceTab{Id=app.Id},draft.ServiceTabs.Single(t=>t.Id=="comfy"),
             new ServiceTab{Id="ollama"},new ServiceTab{Id="tailscale"},new ServiceTab{Id="tavern"}};
         draft.Applications.Single().Name="Renamed";
         draft.Save(path);
-        var order=new[]{app.Id,"comfy","ollama","tailscale","tavern"};
+        var order=new[]{app.Id,"comfy","ollama","tailscale","tavern","talemate","risuai"};
         plan=Workflows.ReadFile(path);
         Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(order) && !plan.ServiceTabs.Single(t=>t.Id=="comfy").Visible
               && plan.Applications.Single().Id==app.Id && plan.Active.Members.SequenceEqual(members),
@@ -182,7 +182,7 @@ partial class Integration
                       "backup preserves layout and registration link, private="+personal);
             }
         }
-        string destination=Directory.CreateDirectory(Path.Combine(folder,"restored")).FullName;
+        string destination=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"acc-restore-"+Guid.NewGuid().ToString("N"))).FullName;
         string restoredPath=Path.Combine(destination,"workflows.xml");
         var empty=new AppSettings();
         ProfileFiles.Setup(Path.Combine(destination,"settings.xml"),restoredPath,empty,Workflows.Default(empty));
@@ -195,7 +195,7 @@ partial class Integration
         plan.ResetServiceTabs();
         plan.Save(path);
         plan=Workflows.ReadFile(path);
-        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(defaults) && plan.ServiceTabs.All(t=>t.Visible)
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(defaults) && plan.ServiceTabs.Take(4).All(t=>t.Visible) && plan.ServiceTabs.Skip(4).All(t=>!t.Visible)
               && plan.Active.Members.SequenceEqual(members) && plan.Applications.Single().Id==app.Id,
               "persisted reset preserves registrations and presets");
         File.WriteAllText(path,"<broken");
@@ -210,15 +210,15 @@ partial class Integration
             "<Tab Id='"+Guid.NewGuid().ToString("N")+"'/><Tab Id='"+app.Id+"'/>";
         xml.Save(path);
         plan=Workflows.ReadFile(path);
-        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(new[]{"comfy",app.Id,"ollama","tavern","tailscale"})
-              && !plan.ServiceTabs.First().Visible && plan.ServiceTabs.Skip(1).All(t=>t.Visible),
+        Check(plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(new[]{"comfy",app.Id,"ollama","tavern","tailscale","talemate","risuai"})
+              && !plan.ServiceTabs.First().Visible && plan.ServiceTabs.Skip(1).Take(4).All(t=>t.Visible) && plan.ServiceTabs.Skip(5).All(t=>!t.Visible),
               "drop duplicate and stale references and append missing built-ins");
         plan.Applications.Clear();
         plan.Active.Members.Remove(app.Id);
         foreach(var tab in plan.ServiceTabs)tab.Visible=false;
         plan.Save(path);
         plan=Workflows.ReadFile(path);
-        Check(plan.ServiceTabs.Length==4 && plan.ServiceTabs.All(t=>!t.Visible && t.Id!=app.Id)
+        Check(plan.ServiceTabs.Length==6 && plan.ServiceTabs.All(t=>!t.Visible && t.Id!=app.Id)
               && plan.Active.Members.Contains("comfy"),"deletion prunes the custom tab and all-hidden layout stays valid");
     }
 
