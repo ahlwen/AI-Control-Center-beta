@@ -15,6 +15,18 @@ namespace AIControlCenter
 
     internal static class Discovery
     {
+        internal static Installation Detect(string key,AppSettings settings){
+            var roots=new List<string>{AppDomain.CurrentDomain.BaseDirectory};
+            foreach(string env in new[]{"ProgramFiles","ProgramFiles(x86)","LOCALAPPDATA","APPDATA","USERPROFILE"}){
+                string value=Environment.GetEnvironmentVariable(env);if(!Safety.PlainLocal(value))continue;
+                foreach(string suffix in new[]{"RisuAI","Programs\\RisuAI","AI\\Talemate","Talemate"})roots.Add(Path.Combine(value,suffix));
+            }
+            roots.AddRange(RegistryDirs());
+            roots.Add(settings.TalemateDirectory??"");
+            foreach(string root in roots.Where(x=>!String.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase))
+                foreach(var match in At(root))if(match.Key==key)return match;
+            return null;
+        }
         internal static string OnPath(string name)
         {
             foreach(string dir in (Environment.GetEnvironmentVariable("PATH")??"").Split(';'))
@@ -50,6 +62,9 @@ namespace AIControlCenter
             if(has("ollama.exe"))found.Add(new Installation{Key="ollama",Root=dir,Program=Path.Combine(dir,"ollama.exe")});
             if(has("tailscale.exe"))found.Add(new Installation{Key="tailscale",Root=dir,Program=Path.Combine(dir,"tailscale.exe"),
                 Desktop=has("tailscale-ipn.exe")?Path.Combine(dir,"tailscale-ipn.exe"):""});
+            if(has("start.bat") && (has(@"embedded_python\python.exe") || has("install.bat")))
+                found.Add(new Installation{Key="talemate",Root=dir,Program=Path.Combine(dir,"start.bat")});
+            if(has("RisuAI.exe"))found.Add(new Installation{Key="risuai",Root=dir,Program=Path.Combine(dir,"RisuAI.exe")});
             return found;
         }
         static IEnumerable<string> RegistryDirs()
@@ -64,7 +79,7 @@ namespace AIControlCenter
                 using(var item=root.OpenSubKey(id)){
                     if(item==null)continue;
                     string name=Convert.ToString(item.GetValue("DisplayName")).ToLowerInvariant();
-                    if(!new[]{"ollama","tailscale","sillytavern","comfy","stability matrix"}.Any(name.Contains))continue;
+                    if(!new[]{"ollama","tailscale","sillytavern","comfy","stability matrix","risuai"}.Any(name.Contains))continue;
                     string loc=Convert.ToString(item.GetValue("InstallLocation")).Trim('"');
                     if(Safety.PlainLocal(loc) && Directory.Exists(loc)) result.Add(loc);
                 }
@@ -81,11 +96,11 @@ namespace AIControlCenter
             foreach(string env in new[]{"ProgramFiles","ProgramFiles(x86)","LOCALAPPDATA","APPDATA","USERPROFILE"})
             {
                 string d=Environment.GetEnvironmentVariable(env);if(!Safety.PlainLocal(d))continue;
-                foreach(string suffix in new[]{"SillyTavern","ComfyUI","ComfyUI_windows_portable","Ollama","Tailscale","Programs","Apps","AI","StabilityMatrix","StabilityMatrix\\Data\\Packages","Documents\\AI","PortableApps"})add(Path.Combine(d,suffix),2);
+                foreach(string suffix in new[]{"SillyTavern","ComfyUI","ComfyUI_windows_portable","Ollama","Tailscale","Talemate","RisuAI","Programs","Apps","AI","StabilityMatrix","StabilityMatrix\\Data\\Packages","Documents\\AI","PortableApps"})add(Path.Combine(d,suffix),2);
                 foreach(string child in Children(d))
                 {
                     string name=Path.GetFileName(child).ToLowerInvariant();
-                    if(new[]{"tavern","comfy","ollama","tailscale","stability"}.Any(name.Contains))add(child,3);
+                    if(new[]{"tavern","comfy","ollama","tailscale","stability","risuai"}.Any(name.Contains))add(child,3);
                 }
             }
             add(AppDomain.CurrentDomain.BaseDirectory,1);
@@ -133,13 +148,13 @@ namespace AIControlCenter
         public string TavernArgs="--port {port}",ComfyArgs="--port {port}",OllamaArgs="serve",VpnTrayArgs="";
         public bool ManageTavern=true,ManageComfy=true,ManageOllama=true,ManageVpn=true;
         internal AppSettings Copy(){return (AppSettings)MemberwiseClone();}
-        internal bool Managed(string key){return key=="tavern"?ManageTavern:key=="comfy"?ManageComfy:key=="ollama"?ManageOllama:ManageVpn;}
-        internal int Port(string k){return k=="tavern"?TavernPort:k=="comfy"?ComfyPort:OllamaPort;}
-        internal string Root(string k){return k=="tavern"?TavernDirectory:k=="comfy"?ComfyDirectory:k=="ollama"?OllamaDirectory:VpnDirectory;}
+        internal bool Managed(string key){return key=="tavern"?ManageTavern:key=="comfy"?ManageComfy:key=="ollama"?ManageOllama:key=="talemate"?ManageTalemate:key=="risuai"?ManageRisuAI:ManageVpn;}
+        internal int Port(string k){return k=="tavern"?TavernPort:k=="comfy"?ComfyPort:k=="talemate"?TalemateFrontendPort:k=="risuai"?0:OllamaPort;}
+        internal string Root(string k){return k=="tavern"?TavernDirectory:k=="comfy"?ComfyDirectory:k=="ollama"?OllamaDirectory:k=="talemate"?TalemateDirectory:k=="risuai"?Path.GetDirectoryName(RisuAIExecutable??""):VpnDirectory;}
         internal string ProgramPath(string k)
         {
             string root=Root(k)??"";
-            string file=k=="tavern"?TavernStartup:k=="comfy"?PythonPath:k=="ollama"?OllamaExe:VpnCli;
+            string file=k=="tavern"?TavernStartup:k=="comfy"?PythonPath:k=="ollama"?OllamaExe:k=="talemate"?TalemateStartup:k=="risuai"?RisuAIExecutable:VpnCli;
             if(String.IsNullOrWhiteSpace(file)){
                 if(k=="ollama")return root!=""?Path.Combine(root,"ollama.exe"):Discovery.OnPath("ollama.exe");
                 if(k=="tailscale")return root!=""?Path.Combine(root,"tailscale.exe"):(MainForm.DefaultVpn()??"");
@@ -152,7 +167,7 @@ namespace AIControlCenter
             return child.StartsWith(baseDir,StringComparison.OrdinalIgnoreCase)?child:"";
         }
         internal string Work(string k){
-            string v=k=="tavern"?TavernWork:k=="comfy"?ComfyWork:k=="ollama"?OllamaWork:VpnWork;
+            string v=k=="tavern"?TavernWork:k=="comfy"?ComfyWork:k=="ollama"?OllamaWork:k=="talemate"?TalemateWork:VpnWork;
             if(!String.IsNullOrWhiteSpace(v))return v;
             if(!String.IsNullOrWhiteSpace(Root(k)))return Root(k);
             if(k=="ollama" && String.IsNullOrWhiteSpace(OllamaExe))return Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -161,15 +176,16 @@ namespace AIControlCenter
         internal string Problem(string k){
             if(!Managed(k))return "Not Configured — management is off.";
             try{
-                if(k!="tailscale" && (Port(k)<1 || Port(k)>65535))return "Not Configured - invalid server port.";
+                if(k!="tailscale" && k!="risuai" && (Port(k)<1 || Port(k)>65535))return "Not Configured - invalid server port.";
+                if(k=="talemate" && (TalemateBackendPort<1 || TalemateBackendPort>65535 || TalemateBackendPort==TalemateFrontendPort))return "Not Configured - frontend and backend ports must be valid and different.";
                 var exe=ProgramPath(k);
                 if(String.IsNullOrWhiteSpace(exe))return "Not Configured — choose an installation in Settings.";
                 if(!Safety.PlainLocal(exe) || !File.Exists(exe))return "Not Installed — file missing: "+exe;
                 if(!String.IsNullOrEmpty(Root(k)) && (!Safety.PlainLocal(Root(k)) || !Directory.Exists(Root(k))))return "Not Installed — installation directory missing.";
                 if(!Safety.PlainLocal(Work(k)) || !Directory.Exists(Work(k)))return "Not Configured — working directory missing.";
                 if((k=="tavern" || k=="comfy")&&(!Safety.PlainLocal(Path.Combine(Root(k),k=="tavern"?"server.js":"main.py")) || !File.Exists(Path.Combine(Root(k),k=="tavern"?"server.js":"main.py"))))return "Not Configured — server entry point missing.";
-                if(k=="tavern" && !new[]{".bat",".cmd"}.Contains(Path.GetExtension(exe),StringComparer.OrdinalIgnoreCase))return "Not Configured — choose a .bat or .cmd startup script.";
-                if(k!="tavern" && !String.Equals(Path.GetExtension(exe),".exe",StringComparison.OrdinalIgnoreCase))return "Not Configured — select a Windows executable.";
+                if((k=="tavern" || k=="talemate") && !new[]{".bat",".cmd"}.Contains(Path.GetExtension(exe),StringComparer.OrdinalIgnoreCase))return "Not Configured — choose a .bat or .cmd startup script.";
+                if(k!="tavern" && k!="talemate" && !String.Equals(Path.GetExtension(exe),".exe",StringComparison.OrdinalIgnoreCase))return "Not Configured — select a Windows executable.";
                 string name=Path.GetFileName(exe);
                 if(k=="comfy" && !name.Equals("python.exe",StringComparison.OrdinalIgnoreCase))return "Not Configured - select python.exe.";
                 if(k=="tailscale" && !String.IsNullOrWhiteSpace(VpnTray) &&

@@ -17,8 +17,14 @@ if ($VerifyRelease) {
     if ("v$($previous.ToString(3))" -cne $baseline.Tag -or $previous -ge $candidate) { throw 'Incorrect upgrade baseline version.' }
     $package=Join-Path $project "artifacts/AI-Control-Center-v$($candidate.ToString(3))-Windows-x64.zip"
     $newer=Join-Path $project 'publish'
-    $homeDir=Join-Path $temp 'user'
-    $previewDir=New-Item -ItemType Directory -Force (Join-Path $homeDir 'AppData/Local/AIControlCenter')
+    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+        throw 'Release verification requires a disposable GitHub-hosted Windows profile.'
+    }
+    $localAppData=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    if ([string]::IsNullOrWhiteSpace($localAppData)) { throw 'Windows did not provide the runner LocalAppData folder.' }
+    $profilePath=Join-Path $localAppData 'AIControlCenter'
+    if (Test-Path -LiteralPath $profilePath) { throw 'Release verification requires a fresh runner AIControlCenter profile.' }
+    $previewDir=New-Item -ItemType Directory -Path $profilePath
 } else {
     $previewDir=New-Item -ItemType Directory (Join-Path $old 'fixture-profile')
     Copy-Item "$project/publish/AIControlCenter.exe*" $old
@@ -54,16 +60,7 @@ try{
     & $compiler /nologo /platform:x64 "/reference:$temp/AIControlCenter.exe" /reference:System.Windows.Forms.dll /reference:System.IO.Compression.dll /reference:System.Net.Http.dll /reference:System.Runtime.Serialization.dll "/out:$temp/Integration.exe" (Join-Path $project "tests\UpdateChecks.cs")
     if($LASTEXITCODE){throw 'Update harness build failed'}
     if ($VerifyRelease) {
-        # Point only the disposable test processes at a synthetic Windows profile.
-        $previous=@($env:USERPROFILE,$env:LOCALAPPDATA,$env:APPDATA)
-        try {
-            $env:USERPROFILE=$homeDir
-            $env:LOCALAPPDATA=Join-Path $homeDir 'AppData/Local'
-            $env:APPDATA=Join-Path $homeDir 'AppData/Roaming'
-            & "$temp/Integration.exe" $old.FullName $newer $previewDir.FullName $package
-        } finally {
-            $env:USERPROFILE,$env:LOCALAPPDATA,$env:APPDATA=$previous
-        }
+        & "$temp/Integration.exe" $old.FullName $newer $previewDir.FullName $package
     } else {
         & "$temp/Integration.exe" $old.FullName $newer $previewDir.FullName
     }

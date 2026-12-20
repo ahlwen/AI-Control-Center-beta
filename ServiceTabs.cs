@@ -22,6 +22,7 @@ namespace AIControlCenter
             foreach(var service in services.Values)builtInPages.Add(service.Key,AddServiceTab(service));
             AddVpnTab();
             builtInPages.Add("tailscale",vpnPage);
+            builtInPages.Add("risuai",AddRisuTab());
             foreach(var entry in builtInPages)entry.Value.Name=entry.Key;
             Disposed+=delegate{
                 foreach(var page in builtInPages.Values)if(!page.IsDisposed)page.Dispose();

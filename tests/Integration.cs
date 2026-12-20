@@ -235,13 +235,13 @@ partial class Integration
         using(var window=new StopFixture(path)){
             ((Workflows)typeof(MainForm).GetField("workflows",Hidden).GetValue(window)).Applications.Add(app);
             await window.StopAllManaged();
-            Check(window.Calls==4 && window.Disconnects==1 && window.Prompt=="","successful Stop All disconnects once");
+            Check(window.Calls==6 && window.Disconnects==1 && window.Prompt=="","successful Stop All disconnects once");
             window.Failures=new[]{"comfy"};
             await window.StopAllManaged();
             Check(window.Prompt.Contains("ComfyUI") && window.Prompt.Contains("refused") && window.Disconnects==1,"hidden service refusal keeps VPN connected");
             window.Failures=new[]{app.Id,"ollama"};window.Approve=true;
             await window.StopAllManaged();
-            Check(window.Prompt.Contains("Hidden editor") && window.Prompt.Contains("Ollama") && window.Disconnects==2 && window.Calls==12,"all failures shown before explicit disconnect");
+            Check(window.Prompt.Contains("Hidden editor") && window.Prompt.Contains("Ollama") && window.Disconnects==2 && window.Calls==18,"all failures shown before explicit disconnect");
             window.Failures=new string[0];window.Success=false;
             await window.StopAllManaged();
             Check(window.Report.Contains("could not be confirmed"),"VPN command failure reported");
@@ -336,7 +336,7 @@ partial class Integration
         Check(Count("comfy")==2 && Count("tavern")==1 && Count("ollama")==1,"ComfyUI-only Start All");
         await Call("StopAllManaged");
         await Call("RefreshStates");
-        Check(servers.Keys.Cast<string>().All(k=>State(k)=="Offline") && !((Button)Field("allStop")).Enabled,"controller-launched servers stopped");
+        Check(servers.Keys.Cast<string>().Where(k=>k!="talemate").All(k=>State(k)=="Offline") && State("talemate")=="NotConfigured","controller-launched servers stopped and absent optional Talemate stayed inactive");
         hiddenComfy.Visible=true;
         typeof(MainForm).GetMethod("RenderServiceTabs",Hidden).Invoke(form,null);
         foreach(var toggle in toggles.Values)toggle.Checked=true;

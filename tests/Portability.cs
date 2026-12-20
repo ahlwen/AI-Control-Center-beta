@@ -33,6 +33,10 @@ partial class Integration
             dialog.ApplyCandidate(hits.Last(h=>h.Key=="tavern"));
             Check(dialog.Collect() && dialog.Result.Problem("tavern")==null && before.TavernDirectory=="","review stages choice without changing current settings");
             var fields=(Dictionary<string,Dictionary<string,Control>>)typeof(Setup).GetField("fields",Hidden).GetValue(dialog);
+            fields["talemate"]["port"].Text="not a port";fields["talemate"]["backend"].Text="not a port";fields["talemate"]["exe"].Text="invalid.txt";
+            ((CheckBox)fields["talemate"]["include"]).Checked=true;fields["risuai"]["exe"].Text=Path.Combine(root,"wrong.cmd");((CheckBox)fields["risuai"]["include"]).Checked=true;
+            Check(dialog.Collect()&&!dialog.Result.ManageTalemate&&!dialog.Result.ManageRisuAI&&dialog.Result.IncludeTalemateInStartAll&&dialog.Result.IncludeRisuAIInStartAll,
+                  "invalid optional app fields do not block saving and Start All choices persist while both apps are unmanaged");
             fields["tavern"]["work"].Text=root;
             fields["tavern"]["port"].Text="12345";
             Check(dialog.Collect() && dialog.Result.Work("tavern")==root && dialog.Result.TavernPort==12345,"manual working directory and port applied");
@@ -60,6 +64,7 @@ partial class Integration
             Check(shown && File.Exists(freshPath),"first-launch setup completes and writes a clean per-user configuration");
             string xml=File.ReadAllText(freshPath);
             Check(xml.Contains("<ManageComfy>false</ManageComfy>") && !xml.Contains(dir),"skipped services saved without fixture paths");
+            typeof(MainForm).GetField("allowClose",Hidden).SetValue(fresh,true);
             fresh.Close();
         }
     }

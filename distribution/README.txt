@@ -1,17 +1,22 @@
-AI Control Center v1.13.1 — GPU Monitoring Hotfix
+# AI Control Center v1.13.2 — Expanded Application Support
 
-Open Settings > Manage Tabs to show, hide or reorder service tabs. Register custom applications on the Applications page, then choose Add tab in Manage Tabs. Apply saves the layout immediately. Restore Default Layout brings back the four built-in service tabs.
+Open Settings > Manage Tabs to show, hide or reorder service tabs. Talemate and RisuAI are optional and hidden by default. Register custom applications on the Applications page, then choose Add tab in Manage Tabs. Apply saves the layout immediately. Restore Default Layout brings back the four standard service tabs and keeps Talemate and RisuAI hidden.
 
 Upgrading keeps your existing layout and startup preferences. Removing a tab keeps its application registered. Before returning to an older version, back up your profile. Saving workflows in v1.11.1 can discard the new tab layout.
 
 When Tailscale reports an unknown backend state (NoState) during exit, Close anyway leaves the VPN as it is for this exit. Stay open is the default.
 
-Exit the previous version through its tray menu and extract the Windows x64 ZIP. Keep AIControlCenter.exe and AIControlCenter.exe.config together. Existing production preferences load from %LOCALAPPDATA%\AIControlCenter\settings.xml. Appearance defaults to enabled at 35% intensity.
+<img src="assets/branding/ai-control-center-original.png" alt="AI Control Center lantern and gear emblem" width="96" height="96">
 
-Backup & Diagnostics
-Open Settings to export or restore profiles and review diagnostic packages. Choose a full backup to retain private paths, names and artwork. Review reports before sharing. Keep configuration backups private.
+A Windows x64 desktop dashboard for SillyTavern, Ollama, ComfyUI, and Tailscale, with optional Talemate service and RisuAI desktop integration. Start the applications you need for a session, see service endpoint readiness, and open web interfaces from one window.
 
-Service reliability
+![Arcane Workshop dashboard](docs/screenshots/dashboard.png)
+
+## Backup & Diagnostics
+
+Export a portable profile, review a restore or record a troubleshooting session in Settings. [Backup, privacy and reporting guide](docs/backup-and-diagnostics.md)
+
+## Service reliability
 
 Offline means the controller found no verified running service or credible pending instance. Starting means it is waiting for readiness. Ready means the configured check passed. One failed check leaves a previously ready instance displayed as Ready. Two consecutive failures on the same verified instance change it to Unresponsive. A successful check restores Ready. A verified unresponsive service can still be stopped or restarted after its identity is checked again.
 
@@ -23,42 +28,62 @@ The pending-process scan excludes a different executable or unrelated script bef
 
 Before downgrading, exit AI Control Center and copy the entire %LOCALAPPDATA%\AIControlCenter folder to a separate location. Executable rollback leaves the profile in place. A subsequent workflow save in v1.9.1 removes dependency rules and can let a preset start without its prerequisites. Avoid running affected presets or saving workflow changes in the older version. To recover, close the controller, retain a copy of any newer edits, reinstall v1.10.0 and restore the saved workflows.xml from the matching profile. Check the rules before starting the preset. The rotating .bak file can be overwritten by later saves.
 
-Personalization
-Open Settings > Appearance to select, customize or share a theme. Themes and imported artwork are stored beside your production settings in the themes subfolder.
+## Configuration recovery
 
-Configuration recovery
 If settings.xml or workflows.xml becomes unreadable or goes missing, review the recovery prompt. Cancel to restore your own trusted copy, or accept the proposed recovery. Automatic service starts are paused for that session. The .bak file holds the previous validated configuration. A replaced damaged primary is kept as .damaged.
 
-First launch
-Choose Scan for Installations or enter paths with Browse. Review each service's
-candidate list, choose the installation you want to use, then apply your
-choices. The folder scan can search a specific portable installation tree.
-Scans can be cancelled. Scanning only reads the filesystem and registry.
-Choose the services to manage and tick the ones to include in Start All.
-Skip any service you do not have. Save to enter the dashboard. You can return
-to these controls in Settings. Selecting a different installation can change
-which server the controller starts, stops, or updates.
+## Personalization
 
-Configuration
-SillyTavern takes its startup batch file. Ollama takes its CLI executable.
-ComfyUI takes its Python interpreter and installation containing main.py.
-Tailscale takes its CLI and optional desktop executable. Use Browse for paths
-that contain spaces. Use quotes around individual launch arguments containing
-spaces. The {port} placeholder expands to the configured server port. Tailscale
-desktop arguments apply only to launching its desktop app. VPN controls use
-the CLI. The VPN does not require an AI server port.
+Choose a theme in **Settings → Appearance**. Customize colors, header and background artwork, sizing, position and opacity. Use **Manage themes** to import or export a portable theme with its artwork. Existing configurations open in Arcane Workshop with their saved artwork preferences. See the [theme guide](THEMES.md).
 
-Dashboard
-Start All uses the selected available services. Its default selection includes
-SillyTavern, Ollama, and Tailscale. You can start ComfyUI separately or add it
-to the selection. Stop All also acts on managed services excluded from Start
-All. Stopping a server can interrupt a generation. Disconnecting Tailscale
-interrupts remote access. The Tailscale tab shows VPN state and the remote URL.
-Settings includes independent startup and exit options and individual update
-controls. Maintenance support depends on the installation method. Review
-the available update and confirmation before applying changes.
+## Install on Windows 11 x64
 
-Security and compatibility in v1.5.1
+1. Download the Windows x64 package from GitHub Releases, or use the ZIP supplied for development testing.
+2. Right-click the ZIP, choose **Extract All**, and open the extracted folder. Keep the executable and its adjacent configuration file together.
+3. Run **AIControlCenter.exe**. The app uses the Windows .NET Framework 4.8 runtime and runs under your Windows account. Install separately whichever managed services you intend to use.
+4. In first-time setup, choose **Scan for Installations**. For a portable or unusual location, choose **Scan drive / folder** and select its parent folder. Review the candidates, or use **Browse** to supply paths manually.
+5. Enable **Manage** for each service you want, select your **Include in Start All** preferences, and choose **Finish setup**. You can revisit these choices in **Settings**.
+
+![First-time setup with service tabs, scan controls, path fields and Start All preference](docs/screenshots/setup.png)
+
+## Use the dashboard
+
+**Start All** launches available, selected services. By default SillyTavern, Ollama, and Tailscale are selected. ComfyUI is available for manual startup. Changing a selection only saves a preference. **Stop All** acts on managed services regardless of their Start All selection. Stopping an AI server can interrupt a generation. Disconnecting Tailscale interrupts remote access.
+
+The service tabs show readiness, individual controls, and logs. The controller checks the listening port and process identity before stopping an externally launched AI server. Open SillyTavern or ComfyUI in Chrome application mode or the default browser. The Tailscale tab exposes connection controls and a copyable remote SillyTavern URL. Remote access requires the service and your network to already allow it.
+
+**Settings** includes startup and exit behavior, tray preferences, ports, service paths and timeouts. The Updates tab checks individual supported installations and asks for confirmation before applying an update. Availability depends on how each service was installed.
+
+## Optional Talemate and RisuAI
+
+Manage visibility and ordering in **Settings → Manage Tabs**. Talemate uses the selected Windows installation directory and startup script. Its frontend and backend ports default to 8082 and 5050. The controller checks both endpoints and keeps shutdown scoped to the process tree from its managed launcher. Talemate's own `start.bat` can install its bundled runtime and dependencies on its first run; AI Control Center does not install Talemate itself.
+
+RisuAI is handled as a desktop application. Select `RisuAI.exe` in setup or Settings. Start All participation is opt-in. Stop first requests a normal window close and only then terminates the process launched by AI Control Center.
+
+For test scope and the manual installed-application checklist, see [v1.13.2 release-candidate notes](docs/release-candidate-v1.13.2.md).
+
+## Upgrade from v1.5.2
+
+Exit the previous version through its tray menu and extract the Windows x64 ZIP. Keep AIControlCenter.exe and AIControlCenter.exe.config together. Existing production preferences load from %LOCALAPPDATA%\AIControlCenter\settings.xml. Appearance defaults to enabled at 35% intensity.
+
+## Build, test, and package
+
+Use 64-bit Windows PowerShell from the repository root. The build script uses the .NET Framework C# compiler and writes to `publish`. The fixture tests also need Node.js and Git on PATH.
+
+```powershell
+.\Build-Windows.ps1
+.\tests\Run-Windows.ps1
+.\Package-Public.ps1 -Destination ..\ArcaneWorkshop-Windows-x64.zip
+```
+
+Choose a new destination for the ZIP. The packaging script includes the executable, runtime configuration, end-user README, changelog, and license. The Windows fixture suite covers discovery, setup, service controls, frontend launching, Tailscale, and maintenance. Live VPN changes, real third-party upgrades, and hardware readings require integration testing with those installations.
+
+## License
+
+The controller, tests, documentation, and application screenshots are released under the [MIT License](LICENSE). See the [third-party review](docs/third-party.md) for the scope of the release.
+
+
+## Security and compatibility in v1.5.1
 
 Run as your normal Windows user. Keep the extracted application and each
 managed installation in a location writable only by people you trust.
@@ -112,14 +137,7 @@ On first use, v1.7 imports the four existing Start All selections into one Defau
 
 Use a separate Windows user account to test with an independent profile.
 
-The Updates tab includes AI Control Center and managed-service updates. Manual checking is the default. Choose notification, automatic download, or opt-in installation on exit. ZIP hashes verify repository-published bytes. Independent publisher signature verification is not enabled. A verified update replaces the executable and retains a backup in .acc-update. Extract the complete manual ZIP if your installation is elevated, shared, protected or requires a runtime configuration change.
 
-Interrupted update recovery
-If AIControlCenter.exe is missing, close the controller and run
-.\.acc-update\UpdateWorker.exe --recover-only from this installation folder.
-The helper checks the previous executable against the journal before restoring
-it. Keep .acc-update intact if recovery fails. Back up the folder, verify the
-previous official release ZIP, and extract it to a fresh private directory.
-Keep your settings and workflows.
+The Updates tab includes AI Control Center and managed-service updates. Manual checking is the default. Choose notification, automatic download, or opt-in installation on exit. ZIP hashes verify repository-published bytes. Independent publisher signature verification is not enabled. [Update preferences, recovery, security and release guide](docs/automatic-updates.md)
 
 The dashboard groups the active preset with Start All and Stop All. Settings groups configuration by purpose and keeps Save Settings visible while scrolling. The Credits tab recognizes ahlwen (creator) and ChatGPT (code).

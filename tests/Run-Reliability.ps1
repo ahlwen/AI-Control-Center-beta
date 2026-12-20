@@ -8,5 +8,9 @@ Copy-Item "$project/publish/AIControlCenter.exe*" $folder
 $csc=Join-Path $env:windir 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 & $csc /nologo /platform:x64 "/out:$folder\Integration.exe" "/reference:$folder\AIControlCenter.exe" /reference:System.Windows.Forms.dll /reference:System.Net.Http.dll "$PSScriptRoot\ReliabilityChecks.cs"
 if($LASTEXITCODE){throw 'Reliability fixture build failed'}
-& "$folder\Integration.exe" $folder $Python
-if($LASTEXITCODE){throw 'Reliability checks failed'}
+$previousTestDir=$env:ACC_TEST_DIR
+try {
+    $env:ACC_TEST_DIR=$folder
+    & "$folder\Integration.exe" $folder $Python
+    if($LASTEXITCODE){throw 'Reliability checks failed'}
+} finally { $env:ACC_TEST_DIR=$previousTestDir }
