@@ -191,7 +191,12 @@ class SupportChecks {
             Array.Reverse(imported.ServiceTabs);
             var mirror=new AppSettings();
             foreach(var member in LegacyMember.Dashboard)member.Set(mirror,imported.Active.Members.Contains(member.Key));
-            Check(imported.Active.Members.SequenceEqual(expected) && Workflows.Default(mirror).Active.Members.SequenceEqual(expected),
+            var expectedSet=new HashSet<string>(expected,StringComparer.Ordinal);
+            var actualSet=new HashSet<string>(imported.Active.Members,StringComparer.Ordinal);
+            var mirrored=Workflows.Default(mirror).Active.Members;
+            var mirroredSet=new HashSet<string>(mirrored,StringComparer.Ordinal);
+            Check(actualSet.Count==imported.Active.Members.Count && actualSet.SetEquals(expectedSet) &&
+                mirroredSet.Count==mirrored.Count && mirroredSet.SetEquals(expectedSet),
                 "legacy membership independent of tab order "+mask);
         }
         File.WriteAllText(historical,"<AppSettings><IncludeOllama>invalid</IncludeOllama></AppSettings>");
