@@ -215,7 +215,8 @@ class SupportChecks {
             && reviewed && !restored && AppSettings.ReadFile(cfg).AutoStartOllama,"migration flags startup suppression without changing preferences");
         var plan=Workflows.ReadFile(wf);
         Check(plan.Active.Members.SequenceEqual(new[]{"ollama","comfy","tailscale"}) &&
-            plan.ServiceTabs.All(t=>t.Visible) && plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(new[]{"ollama","comfy","tavern","tailscale"})
+            plan.ServiceTabs.Take(4).All(t=>t.Visible) && plan.ServiceTabs.Skip(4).All(t=>!t.Visible) &&
+            plan.ServiceTabs.Select(t=>t.Id).SequenceEqual(new[]{"ollama","comfy","tavern","tailscale","talemate","risuai"})
             && ProfileFiles.Revision(cfg)==hash && File.Exists(wf+".bak"),"legacy membership, default layout and workflow backup");
         Check(Program.StartupGate(cfg,false,_=>false,out reviewed,out restored) && !reviewed && !restored &&
             ProfileFiles.Revision(cfg+".bak")==hash,"second launch seeds settings backup without repeated migration");
