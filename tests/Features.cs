@@ -9,17 +9,97 @@ using AIControlCenter;
 
 partial class Integration
 {
+    static string GitFixtureRoot;
     sealed class LocalUpstream:Updates
     {
         readonly string upstream;
+        internal bool FailNextMerge;
         internal LocalUpstream(string upstream,Action<string> output):base(output){this.upstream=upstream;}
         internal override Task<string> Git(string directory,string args)
         {
             // Substitute only network transport. All Git checks and mutations use real repositories.
             if(args.StartsWith("ls-remote ")) return base.Git(upstream,"rev-parse refs/heads/release");
             if(args.StartsWith("fetch ")) return Command("git.exe",args.Replace(" https://github.com/SillyTavern/SillyTavern.git "," \""+upstream+".bundle\" "),directory);
+            if(args.StartsWith("merge --ff-only ")&&FailNextMerge){FailNextMerge=false;throw new IOException("simulated fast-forward failure");}
             return base.Git(directory,args);
         }
+    }
+    static async Task<string> GitFixture(string name,string autocrlf,string contents)
+    {
+        string root=Directory.CreateDirectory(Path.Combine(GitFixtureRoot,name)).FullName;
+        string seed=Directory.CreateDirectory(Path.Combine(root,"seed")).FullName;
+        string path=Path.Combine(root,"checkout");
+        var git=new Updates(delegate{});
+        await git.Command("git.exe","init -b release",seed);
+        await git.Command("git.exe","config --local core.longpaths true",seed);
+        await git.Command("git.exe","config --local user.name Fixture",seed);
+        await git.Command("git.exe","config --local user.email fixture@example.invalid",seed);
+        File.WriteAllText(Path.Combine(seed,"source.txt"),contents,new System.Text.UTF8Encoding(false));
+        await git.Command("git.exe","add source.txt",seed);
+        await git.Command("git.exe","commit -m fixture",seed);
+        string bundle=Path.Combine(root,"fixture.bundle");
+        await git.Command("git.exe","bundle create \""+bundle+"\" HEAD refs/heads/release",seed);
+        string checkoutAutocrlf=autocrlf??"true";
+        await git.Command("git.exe","-c core.longpaths=true -c core.autocrlf="+checkoutAutocrlf+" clone -b release \""+bundle+"\" \""+path+"\"",root);
+        await git.Command("git.exe","config --local core.longpaths true",path);
+        await git.Command("git.exe","config --local user.name Fixture",path);
+        await git.Command("git.exe","config --local user.email fixture@example.invalid",path);
+        if(autocrlf!=null)await git.Command("git.exe","config --local core.autocrlf "+autocrlf,path);
+        return path;
+    }
+    static async Task GitLineEndingChecks()
+    {
+        GitFixtureRoot=Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory,".acc-git-test-"+Guid.NewGuid().ToString("N"))).FullName;
+        try{
+        string crlf=await GitFixture("default-crlf",null,"one\nsecond\n");
+        File.WriteAllText(Path.Combine(crlf,"source.txt"),"one\r\nsecond\r\n",new System.Text.UTF8Encoding(false));
+        var isolated=new Updates(delegate{});
+        string ordinary=await isolated.Command("git.exe","-c core.hooksPath=NUL -c core.fsmonitor=false -c protocol.allow=never -c protocol.https.allow=always -c http.followRedirects=false -c fetch.recurseSubmodules=false status --porcelain --untracked-files=no",crlf);
+        Check(ordinary.Length>0,"pre-fix isolated Git command reproduces CRLF false-positive modifications");
+        Check((await isolated.Command("git.exe","-c core.autocrlf=true status --porcelain --untracked-files=no",crlf)).Length==0,
+              "explicit Windows line-ending behavior removes only the CRLF false positive");
+        Check((await isolated.Git(crlf,"status --porcelain --untracked-files=no")).Length==0 &&
+              (await isolated.Git(crlf,"status --porcelain --untracked-files=no")).Length==0,
+              "shared updater status is clean and repeatable with no local autocrlf setting");
+        foreach(string value in new[]{"true","false","input"})
+        {
+            string path=await GitFixture("local-"+value,value,"one\nsecond\n");
+            string work=value=="true"?"one\r\nsecond\r\n":"one\nsecond\n";
+            File.WriteAllText(Path.Combine(path,"source.txt"),work,new System.Text.UTF8Encoding(false));
+            Check((await isolated.Git(path,"status --porcelain --untracked-files=no")).Length==0,
+                  "repository-local core.autocrlf="+value+" is respected");
+            if(value=="true")File.WriteAllText(Path.Combine(path,"source.txt"),"one\nchanged\n",new System.Text.UTF8Encoding(false));
+            else File.WriteAllText(Path.Combine(path,"source.txt"),"one\r\nsecond\r\n",new System.Text.UTF8Encoding(false));
+            Check((await isolated.Git(path,"status --porcelain --untracked-files=no")).Length>0,
+                  "substantive or incompatible line-ending edits remain visible for core.autocrlf="+value);
+        }
+        string attrs=await GitFixture("attributes",null,"base\n");
+        File.WriteAllText(Path.Combine(attrs,".gitattributes"),"*.lf text eol=lf\n*.crlf text eol=crlf\n*.bin -text\n",new System.Text.UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(attrs,"data.lf"),"lf\n",new System.Text.UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(attrs,"data.crlf"),"crlf\r\n",new System.Text.UTF8Encoding(false));
+        File.WriteAllBytes(Path.Combine(attrs,"payload.bin"),new byte[]{0,255,13,10,128});
+        await isolated.Command("git.exe","add .gitattributes data.lf data.crlf payload.bin",attrs);
+        await isolated.Command("git.exe","commit -m attributes",attrs);
+        Check((await isolated.Git(attrs,"status --porcelain --untracked-files=no")).Length==0,
+              ".gitattributes LF, CRLF and explicit binary rules remain authoritative");
+        File.WriteAllText(Path.Combine(attrs,"data.lf"),"lf\nchanged\n",new System.Text.UTF8Encoding(false));
+        Check((await isolated.Git(attrs,"status --porcelain --untracked-files=no")).Length>0,
+              ".gitattributes do not hide genuine source changes");
+        File.WriteAllText(Path.Combine(attrs,"data.lf"),"lf\nstaged\n",new System.Text.UTF8Encoding(false));
+        await isolated.Command("git.exe","add data.lf",attrs);
+        Check((await isolated.Git(attrs,"status --porcelain --untracked-files=no")).Length>0,
+              "genuine staged changes remain protected");
+        await isolated.Command("git.exe","reset -q HEAD -- data.lf",attrs);
+        File.WriteAllText(Path.Combine(attrs,"data.lf"),"lf\n",new System.Text.UTF8Encoding(false));
+        File.Delete(Path.Combine(attrs,"data.lf"));
+        Check((await isolated.Git(attrs,"status --porcelain --untracked-files=no")).Length>0,
+              "tracked deletions remain protected");
+        File.WriteAllText(Path.Combine(attrs,"data.lf"),"lf\n",new System.Text.UTF8Encoding(false));
+        File.Move(Path.Combine(attrs,"data.lf"),Path.Combine(attrs,"renamed.lf"));
+        await isolated.Command("git.exe","add -A",attrs);
+        Check((await isolated.Git(attrs,"status --porcelain --untracked-files=no")).Length>0,
+              "tracked renames remain protected");
+        }finally{try{if(Directory.Exists(GitFixtureRoot))Directory.Delete(GitFixtureRoot,true);}catch(IOException){}catch(UnauthorizedAccessException){}}
     }
     static async Task MaintenanceChecks(){
         string exe=Path.Combine(dir,"ollama.exe");
@@ -56,6 +136,7 @@ partial class Integration
     static async Task Features()
     {
         await MaintenanceChecks();
+        await GitLineEndingChecks();
         var settings=(AppSettings)Field("settings");
         Check(settings.TavernAppMode && settings.ComfyAppMode && settings.TavernHost=="127.0.0.1" && settings.ComfyHost=="localhost","v1.1 XML gains browser defaults without replacing preferences");
         var optional=new AppSettings();var layout=Workflows.Default(optional);
@@ -148,6 +229,8 @@ partial class Integration
         var cfg=new AppSettings{TavernDirectory=local};
         var plan=await git.Check("tavern",cfg);
         Check(!plan.Current && plan.Target!=plan.Before,"upstream update detected");
+        string tracking="refs/remotes/origin/release";
+        string priorTracking=await git.Git(local,"rev-parse --verify "+tracking+"^{commit}");
         Func<Task> maintain=()=>Call("Run",new Func<Task>(()=>Call("Maintain",servers["tavern"])));
         form.AllowUpdate=true;
         form.UpdateCheckOverride=async (key,configuration)=>{
@@ -170,8 +253,55 @@ partial class Integration
         form.AllowUpdate=true;
         await maintain();
         Check(await git.Head(local)==plan.Target && Count("tavern")==count+1 && State("tavern")=="Ready","approved update restores running fixture");
+        Check(await git.Git(local,"rev-parse --verify "+tracking+"^{commit}")==plan.Target,
+              "successful fast-forward advances only origin/release to the validated commit");
+        Check(await git.Head(local)==plan.Target && await git.Git(local,"rev-parse --verify "+tracking+"^{commit}")==plan.Target,
+              "HEAD and origin/release both point at the expected validated commit");
         Check(log.Any(line=>line.Contains("merge --ff-only")) && File.ReadAllText(Path.Combine(local,"data","chat.json"))=="sentinel","progress captured and chat preserved");
         Check((await git.Check("tavern",cfg)).Current,"up-to-date checkout detected");
+        Check((await git.Check("tavern",cfg)).Current,"subsequent update check reports the synchronized installation current");
+        await git.Command("git","update-ref "+tracking+" "+priorTracking+" "+plan.Target,local);
+        string serverHash=System.Security.Cryptography.SHA256.Create().ComputeHash(File.ReadAllBytes(Path.Combine(local,"server.js"))).Aggregate("",(text,value)=>text+value.ToString("x2"));
+        var reconcile=await git.Check("tavern",cfg);
+        Check(!reconcile.Current&&reconcile.TrackingRepair&&reconcile.Before==reconcile.Target&&
+            await git.Git(local,"rev-parse --verify "+tracking+"^{commit}")==priorTracking,
+            "already-current HEAD with stale origin/release offers repair without passive ref changes");
+        form.UpdateCheckOverride=(k,c)=>Task.FromResult(reconcile);
+        count=Count("tavern");
+        await maintain();
+        Check(await git.Head(local)==plan.Target&&await git.Git(local,"rev-parse --verify "+tracking+"^{commit}")==plan.Target&&
+            Count("tavern")==count&&State("tavern")=="Ready"&&
+            System.Security.Cryptography.SHA256.Create().ComputeHash(File.ReadAllBytes(Path.Combine(local,"server.js"))).Aggregate("",(text,value)=>text+value.ToString("x2"))==serverHash&&
+            (await git.Git(local,"status --porcelain --untracked-files=no")).Length==0,
+            "user-confirmed already-current repair synchronizes the ref without stopping service or changing the working tree");
+        File.AppendAllText(Path.Combine(upstream,"server.js"),"\n// failed merge candidate");
+        await git.Command("git","add server.js",upstream);
+        await git.Command("git",commit,upstream);
+        await git.Command("git","bundle create \""+upstream+".bundle\" HEAD refs/heads/release",upstream);
+        var failedMerge=await git.Check("tavern",cfg);
+        git.FailNextMerge=true;
+        bool rejectedMerge=false;
+        try{await failedMerge.Install();throw new Exception("simulated merge unexpectedly succeeded");}
+        catch(IOException ex){rejectedMerge=ex.Message.Contains("simulated fast-forward failure");}
+        Check(rejectedMerge&&await git.Head(local)==plan.Target&&await git.Git(local,"rev-parse --verify "+tracking+"^{commit}")==plan.Target,
+              "failed fast-forward leaves HEAD and origin/release unchanged");
+        await failedMerge.Install();
+        Check(await git.Head(local)==failedMerge.Target&&await git.Git(local,"rev-parse --verify "+tracking+"^{commit}")==failedMerge.Target,
+              "successful retry updates HEAD and origin/release together");
+        File.AppendAllText(Path.Combine(upstream,"server.js"),"\n// checked candidate");
+        await git.Command("git","add server.js",upstream);
+        await git.Command("git",commit,upstream);
+        await git.Command("git","bundle create \""+upstream+".bundle\" HEAD refs/heads/release",upstream);
+        var stalePlan=await git.Check("tavern",cfg);
+        File.AppendAllText(Path.Combine(upstream,"server.js"),"\n// unexpected remote change");
+        await git.Command("git","add server.js",upstream);
+        await git.Command("git",commit,upstream);
+        await git.Command("git","bundle create \""+upstream+".bundle\" HEAD refs/heads/release",upstream);
+        bool rejectedStale=false;
+        try{await stalePlan.Install();throw new Exception("unexpected remote change was accepted");}
+        catch(InvalidOperationException ex){rejectedStale=ex.Message.Contains("remote revision changed");}
+        Check(rejectedStale&&await git.Head(local)==failedMerge.Target&&await git.Git(local,"rev-parse --verify "+tracking+"^{commit}")==failedMerge.Target,
+              "unexpected remote change is rejected without advancing either local ref");
         File.AppendAllText(Path.Combine(upstream,"server.js"),"\n// next");
         await git.Command("git","add server.js",upstream);
         await git.Command("git",commit,upstream);
@@ -180,7 +310,9 @@ partial class Integration
         await Call("StopService",servers["tavern"]);
         form.UpdateCheckOverride=(k,c)=>Task.FromResult(next);
         await maintain();
-        Check(((TextBox)Field("updateOutput")).Text.Contains("local edits") && State("tavern")=="Offline" && await git.Head(local)==plan.Target,"update failure shown, tracked edits preserved");
+        Check(((TextBox)Field("updateOutput")).Text.Contains("local edits") && State("tavern")=="Offline" && await git.Head(local)==failedMerge.Target&&
+            await git.Git(local,"rev-parse --verify "+tracking+"^{commit}")==failedMerge.Target,
+            "local modification rejection preserves both HEAD and origin/release");
         string matrix=Path.Combine(dir,"Data","Packages","ComfyUI");
         Directory.CreateDirectory(matrix);
         File.WriteAllText(Path.Combine(matrix,"main.py"),"");

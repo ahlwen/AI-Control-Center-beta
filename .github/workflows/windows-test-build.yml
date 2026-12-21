@@ -2,7 +2,7 @@ name: Windows test build
 
 on:
   push:
-    branches: [main, feature/v1.12.1-stabilization, feature/v1.13-audit-closure, feature/arcane-cycles-easter-egg, feature/v1.13.2-expanded-app-support]
+    branches: [main, feature/v1.12.1-stabilization, feature/v1.13-audit-closure, feature/arcane-cycles-easter-egg, feature/v1.13.2-expanded-app-support, fix/v1.13.3-git-line-endings]
   pull_request:
     branches: [main]
   workflow_call:

@@ -15,7 +15,7 @@ namespace AIControlCenter
     internal class UpdatePlan
     {
         public string Method, Before, Target, Manager;
-        public bool Current;
+        public bool Current, TrackingRepair;
         public Func<Task> Install;
     }
 
@@ -107,9 +107,22 @@ namespace AIControlCenter
             if(!readRemote)foreach(string value in result)if(value.Length>0)output(value);
             return result[0];
         }
-        internal virtual Task<string> Git(string dir,string args)
+        static string EffectiveAutocrlf(string value)
         {
-            return Command("git.exe","-c core.hooksPath=NUL -c core.fsmonitor=false -c protocol.allow=never -c protocol.https.allow=always -c http.followRedirects=false -c fetch.recurseSubmodules=false "+args,dir);
+            switch((value??"").Trim().ToLowerInvariant())
+            {
+                case "true": case "yes": case "on": case "1": return "true";
+                case "false": case "no": case "off": case "0": return "false";
+                case "input": return "input";
+                default: throw new InvalidOperationException("Unsupported repository-local core.autocrlf value. Review the Git configuration before updating.");
+            }
+        }
+        internal virtual async Task<string> Git(string dir,string args)
+        {
+            // Resolve only the repository-local setting. A missing value gets the Windows-compatible
+            // default, while global and system Git configuration remain isolated for every command.
+            string autocrlf=EffectiveAutocrlf(await Command("git.exe","-c core.hooksPath=NUL -c core.fsmonitor=false -c protocol.allow=never -c protocol.https.allow=always -c http.followRedirects=false -c fetch.recurseSubmodules=false config --local --no-includes --default true --get core.autocrlf",dir));
+            return await Command("git.exe","-c core.autocrlf="+autocrlf+" -c core.hooksPath=NUL -c core.fsmonitor=false -c protocol.allow=never -c protocol.https.allow=always -c http.followRedirects=false -c fetch.recurseSubmodules=false "+args,dir);
         }
         internal async Task CheckRepository(string dir)
         {
@@ -151,7 +164,7 @@ namespace AIControlCenter
             string official=comfy?@"(?:comfyanonymous|Comfy-Org)/ComfyUI":@"SillyTavern/SillyTavern";
             Need(Regex.IsMatch(origin,@"^https://github\.com/"+official+@"(?:\.git)?$",RegexOptions.IgnoreCase),"The origin is not the official upstream repository.");
             string before=await Head(dir);
-            string target,reference;
+            string target,reference,trackingRef=null,trackingAtCheck=null;
             if(portable)
             {
                 Need(File.Exists(Path.Combine(container,@"update\update_comfyui_stable.bat")),"Portable layout is incomplete. Stable updater marker missing.");
@@ -167,14 +180,21 @@ namespace AIControlCenter
             {
                 string branch=await Git(dir,"symbolic-ref --short HEAD");
                 Need(Regex.IsMatch(branch,@"^[A-Za-z0-9][A-Za-z0-9._/-]*$"),"Unsupported branch name.");
+                Need(await Git(dir,"check-ref-format refs/remotes/origin/"+branch)=="","Unsupported branch name.");
                 Need(await Git(dir,"rev-parse --abbrev-ref @{u}")=="origin/"+branch,"Branch must track its matching official origin branch.");
                 reference="refs/heads/"+branch;
                 string remote=await Git(dir,"ls-remote --exit-code "+origin+" "+reference);
                 target=remote.Split('\t')[0].Trim();
+                Need(Regex.IsMatch(target,"^[0-9a-f]{40}$"),"Unable to verify the upstream revision.");
+                trackingRef="refs/remotes/origin/"+branch;
+                trackingAtCheck=await Git(dir,"rev-parse --verify "+trackingRef+"^{commit}");
+                Need(Regex.IsMatch(trackingAtCheck,"^[0-9a-f]{40}$"),"Unable to verify the matching remote-tracking reference.");
             }
             Need(Regex.IsMatch(target,"^[0-9a-f]{40}$"),"Unable to verify the upstream revision.");
-            var plan=new UpdatePlan{Before=before,Target=target,Current=target==before,
+            bool trackingRepair=trackingRef!=null && before==target && trackingAtCheck!=target;
+            var plan=new UpdatePlan{Before=before,Target=target,Current=target==before && !trackingRepair,TrackingRepair=trackingRepair,
                 Method=portable?"Portable ComfyUI • stable release in existing embedded Python":"Git fast-forward of "+reference};
+            if(trackingRepair)plan.Method="Synchronize the validated origin/"+reference.Substring("refs/heads/".Length)+" tracking reference";
             string python=portable?Path.Combine(container,@"python_embeded\python.exe"):s.ProgramPath("comfy");
             if(comfy && !portable)
             {
@@ -186,8 +206,20 @@ namespace AIControlCenter
                 await CheckRepository(dir);
                 Need(await Head(dir)==before,"The installed revision changed. Check again.");
                 Need((await Git(dir,"status --porcelain --untracked-files=no")).Length==0,"Tracked files have local edits. Update stopped to preserve them.");
+                string installTrackingRef=null,trackingBefore=null;
+                if(!portable)
+                {
+                    string branch=reference.Substring("refs/heads/".Length);
+                    Need(await Git(dir,"symbolic-ref --short HEAD")==branch,"The checked-out branch changed. Check again.");
+                    Need(await Git(dir,"rev-parse --abbrev-ref @{u}")=="origin/"+branch,"Branch must track its matching official origin branch.");
+                    Need((await Git(dir,"remote get-url origin")).TrimEnd('/')==origin,"The validated origin changed. Check again.");
+                    installTrackingRef="refs/remotes/origin/"+branch;
+                    trackingBefore=await Git(dir,"rev-parse --verify "+installTrackingRef+"^{commit}");
+                    Need(Regex.IsMatch(trackingBefore,"^[0-9a-f]{40}$"),"Unable to verify the matching remote-tracking reference.");
+                }
                 await Git(dir,"fetch --no-tags "+origin+" "+reference);
                 Need(await Git(dir,"rev-parse FETCH_HEAD^{commit}")==target,"The remote revision changed. Check again.");
+                if(installTrackingRef!=null) await Git(dir,"merge-base --is-ancestor "+trackingBefore+" "+target);
                 await Git(dir,"merge-base --is-ancestor "+before+" "+target);
                 string changes=await Git(dir,"diff --no-renames --name-only "+before+" "+target);
                 string[] paths=changes.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
@@ -197,8 +229,18 @@ namespace AIControlCenter
                     bool personal=Regex.IsMatch(file,@"^(?:data/|models/|user/|custom_nodes/|output/|input/|workflows/|extensions/|public/scripts/extensions/third-party/|config\.ya?ml$|extra_model_paths\.yaml$)",RegexOptions.IgnoreCase);
                     Need(!personal || !File.Exists(Path.Combine(dir,file)),"Upstream touches an existing protected file: "+file+". Review the change manually.");
                 }
-                await Git(dir,"merge --ff-only --no-overwrite-ignore "+target);
+                if(before!=target) await Git(dir,"merge --ff-only --no-overwrite-ignore "+target);
                 Need(await Head(dir)==target,"Could not verify the updated revision.");
+                if(installTrackingRef!=null)
+                {
+                    string branch=reference.Substring("refs/heads/".Length);
+                    Need(await Git(dir,"symbolic-ref --short HEAD")==branch &&
+                         await Git(dir,"rev-parse --abbrev-ref @{u}")=="origin/"+branch &&
+                         (await Git(dir,"remote get-url origin")).TrimEnd('/')==origin,
+                         "The validated remote-tracking reference changed. The update was installed, but its tracking reference was not advanced.");
+                    await Git(dir,"update-ref "+installTrackingRef+" "+target+" "+trackingBefore);
+                    Need(await Git(dir,"rev-parse --verify "+installTrackingRef+"^{commit}")==target,"Could not verify the updated remote-tracking reference.");
+                }
                 if(comfy && paths.Any(f=>f.Equals("requirements.txt",StringComparison.OrdinalIgnoreCase)))
                     await Command(python,"-s -m pip install --disable-pip-version-check -r requirements.txt",dir);
             };
@@ -317,6 +359,17 @@ namespace AIControlCenter
                 token.ThrowIfCancellationRequested();
                 if(plan.Current){updateStatus.Text=s.Name+" is up to date.";return;}
                 UpdateLine(plan.Method+" | Installed: "+plan.Before);
+                if(plan.TrackingRepair)
+                {
+                    if(!ConfirmUpdate(s.Name+" is already at the verified upstream revision. Synchronize its origin tracking reference?\n\nThis changes only the matching Git reference; application files and user data are not changed."))
+                    {updateStatus.Text="Cancelled before tracking reference synchronization.";return;}
+                    updateStatus.Text="Synchronizing "+s.Name+" tracking reference…";
+                    await plan.Install();
+                    token.ThrowIfCancellationRequested();
+                    updateStatus.Text=s.Name+" is up to date. Tracking reference synchronized.";
+                    UpdateLine(updateStatus.Text);
+                    return;
+                }
                 bool matrix=plan.Manager!=null;
                 if(matrix)
                 {

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.13.3 — Windows Git Line Ending Compatibility
+
+- Fix false detection of modified tracked files when isolated Git updates encounter Windows CRLF working files.
+- Resolve repository-local `core.autocrlf` when present; otherwise apply a Windows-compatible setting per Git command while retaining system and global configuration isolation.
+- After a successful fast-forward, synchronize only the validated `origin/<branch>` tracking ref using compare-and-swap. A user-confirmed repair also reconciles an already-current checkout with a stale tracking ref. Passive checks never change refs; failed updates and local modifications leave the tracking ref untouched.
+- Keep `.gitattributes` behavior and the existing tracked-file update safeguards.
+
 ## v1.13.2 — Expanded Application Support
 
 - Added optional Talemate and RisuAI tabs. Both are hidden by default and preserve their configured paths and tab positions when hidden.

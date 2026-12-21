@@ -10,7 +10,7 @@ namespace AIControlCenter
         readonly Label ramLabel=new Label {AutoSize=true};
         readonly ArcanePanel hero=new ArcanePanel();
         readonly ToolTip tips=new ToolTip { BackColor=ArcaneTheme.Panel,ForeColor=ArcaneTheme.Text,OwnerDraw=true };
-        internal const string ReleaseTitle="AI Control Center v1.13.2 \u2014 Expanded Application Support";
+        internal const string ReleaseTitle="AI Control Center v1.13.3 \u2014 Windows Git Line Ending Compatibility";
 
         void BuildWorkshopHeader(TableLayoutPanel root)
         {
