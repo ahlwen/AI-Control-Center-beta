@@ -1,4 +1,4 @@
-# AI Control Center v1.13.2 — Expanded Application Support
+# AI Control Center v1.13.3 — Windows Git Line Ending Compatibility
 
 Open Settings > Manage Tabs to show, hide or reorder service tabs. Talemate and RisuAI are optional and hidden by default. Register custom applications on the Applications page, then choose Add tab in Manage Tabs. Apply saves the layout immediately. Restore Default Layout brings back the four standard service tabs and keeps Talemate and RisuAI hidden.
 
@@ -60,7 +60,7 @@ Manage visibility and ordering in **Settings → Manage Tabs**. Talemate uses th
 
 RisuAI is handled as a desktop application. Select `RisuAI.exe` in setup or Settings. Start All participation is opt-in. Stop first requests a normal window close and only then terminates the process launched by AI Control Center.
 
-For test scope and the manual installed-application checklist, see [v1.13.2 release-candidate notes](docs/release-candidate-v1.13.2.md).
+For this hotfix's scope and verification notes, see [v1.13.3 release notes](docs/release-v1.13.3.md).
 
 ## Upgrade from v1.5.2
 

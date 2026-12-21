@@ -14,9 +14,9 @@ using System.Windows.Forms;
 using System.Xml.Serialization;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Integration")]
-[assembly: System.Reflection.AssemblyVersion("1.13.2.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.13.2")]
-[assembly: System.Reflection.AssemblyFileVersion("1.13.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.13.3.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.13.3")]
+[assembly: System.Reflection.AssemblyFileVersion("1.13.3.0")]
 namespace AIControlCenter
 {
     internal static class Branding
